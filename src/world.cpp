@@ -27,6 +27,8 @@ void InitWorld(World &world)
     world.obstacles.push_back(CreateWorldAABB({4.0f, 0.0f, -8.0f}, {2.0f, 3.0f, 2.0f}));
     world.obstacles.push_back(CreateWorldAABB({-4.0f, 0.0f, -8.0f}, {2.0f, 2.0f, 2.0f}));
     world.obstacles.push_back(CreateWorldAABB({0.0f, 0.0f, 5.0f}, {2.0f, 2.0f, 2.0f})); // Behind
+
+    InitNavGrid(world.navGrid, 0, 0, BLOCK_SIZE);
 }
 
 bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSpawnPos)
@@ -42,6 +44,8 @@ bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSp
     float halfWidth = (float)mapImage.width * 0.5f;
     float halfHeight = (float)mapImage.height * 0.5f;
     playerSpawnPos = {0.0f, 0.0f, 0.0f};
+
+    InitNavGrid(world.navGrid, mapImage.width, mapImage.height, BLOCK_SIZE);
     for (int y = 0; y < mapImage.height; y++)
     {
         for (int x = 0; x < mapImage.width; x++)
@@ -54,6 +58,7 @@ bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSp
             if (pixelColor.r == 0 && pixelColor.g == 0 && pixelColor.b == 0 && pixelColor.a > 0)
             {
                 world.obstacles.push_back(CreateWorldAABB({worldX, 0.0f, worldZ}, {BLOCK_SIZE, WALL_HEIGHT, BLOCK_SIZE}));
+                SetTileWalkable(world.navGrid, x, y, false);
             }
             else if (pixelColor.g > 200 && pixelColor.r < 50 && pixelColor.b < 50)
             {

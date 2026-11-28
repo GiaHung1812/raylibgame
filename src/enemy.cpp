@@ -9,6 +9,8 @@ constexpr float ATTACK_RANGE = 1.4f;
 constexpr float ATTACK_WINDUP = 0.35f;
 constexpr float ATTACK_COOLDOWN = 1.0f;
 constexpr float MIN_PLAYER_SEPARATION = 0.9f;
+constexpr float REPATH_INTERVAL = 0.35f;
+constexpr float FORGET_TIME = 5.0f;
 constexpr float ENEMY_DAMAGE = 10.0f;
 
 struct EnemyAnimClip
@@ -129,6 +131,12 @@ void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type)
     enemy.hitFlashTimer = 0.0f;
     enemy.attackCooldown = 0.0f;
     enemy.deathTimer = 0.0f;
+
+    enemy.path.clear();
+    enemy.pathIndex = 0;
+    enemy.repathTimer = 0.0f;
+    enemy.forgetTimer = 0.0f;
+    enemy.hasLastKnownPos = false;
 }
 
 AABB GetEnemyAABB(const Enemy &enemy)
@@ -209,7 +217,83 @@ static void MoveEnemyWithCollision(Enemy &enemy, Vector3 moveVel, float dt, cons
     TranslateEnemyWithCollision(enemy, Vector3Scale(moveVel, dt), obstacles);
 }
 
-void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &playerHealth, float dt, const CollisonList &obstacles)
+static bool HasLineOfSight(Vector3 from, Vector3 to, const CollisonList &obstacles)
+{
+    Vector3 start = {from.x, from.y + 1.0f, from.z};
+    Vector3 end = {to.x, to.y + 1.0f, to.z};
+    Vector3 diff = Vector3Subtract(end, start);
+    float dist = Vector3Length(diff);
+    if (dist < 0.001f)
+        return true;
+
+    Ray ray = {start, Vector3Scale(diff, 1.0f / dist)};
+    RayCollision wallHit = RaycastWorld(ray, dist, obstacles);
+    return !wallHit.hit;
+}
+
+static bool GetChaseTarget(Enemy &enemy, Vector3 playerPos, float dist, float dt,
+                           const CollisonList &obstacles, const NavGrid &navGrid, Vector3 &outTarget)
+{
+    bool canSee = (dist <= LOSE_RADIUS) && HasLineOfSight(enemy.position, playerPos, obstacles);
+    if (canSee)
+    {
+        enemy.lastKnownPlayerPos = playerPos;
+        enemy.hasLastKnownPos = true;
+        enemy.forgetTimer = 0.0f;
+        enemy.path.clear();
+        enemy.pathIndex = 0;
+        outTarget = playerPos;
+        return true;
+    }
+
+    enemy.forgetTimer += dt;
+    if (enemy.forgetTimer >= FORGET_TIME || !enemy.hasLastKnownPos)
+    {
+        enemy.path.clear();
+        enemy.pathIndex = 0;
+        enemy.hasLastKnownPos = false;
+        return false;
+    }
+
+    enemy.repathTimer -= dt;
+    if (enemy.repathTimer <= 0.0f)
+    {
+        enemy.path = FindPath(navGrid, enemy.position, enemy.lastKnownPlayerPos);
+        enemy.pathIndex = 0;
+        enemy.repathTimer = REPATH_INTERVAL;
+    }
+
+    while (enemy.pathIndex < enemy.path.size())
+    {
+        Vector3 wp = enemy.path[enemy.pathIndex];
+        float dx = wp.x - enemy.position.x;
+        float dz = wp.z - enemy.position.z;
+        if (dx * dx + dz * dz < 0.16f)
+            enemy.pathIndex++;
+        else
+            break;
+    }
+
+    if (enemy.pathIndex < enemy.path.size())
+    {
+        outTarget = enemy.path[enemy.pathIndex];
+        return true;
+    }
+
+    float remX = enemy.lastKnownPlayerPos.x - enemy.position.x;
+    float remZ = enemy.lastKnownPlayerPos.z - enemy.position.z;
+    if (remX * remX + remZ * remZ < 0.36f)
+    {
+        enemy.hasLastKnownPos = false;
+        return false;
+    }
+
+    outTarget = enemy.lastKnownPlayerPos;
+    return true;
+}
+
+void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &playerHealth, float dt,
+                   const CollisonList &obstacles, const NavGrid &navGrid)
 {
     for (auto &enemy : enemies)
     {
@@ -256,24 +340,35 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &player
         switch (enemy.state)
         {
         case EnemyState::Idle:
-            if (dist <= DETECT_RADIUS)
+            if (dist <= DETECT_RADIUS && HasLineOfSight(enemy.position, playerPos, obstacles))
+            {
+                enemy.lastKnownPlayerPos = playerPos;
+                enemy.hasLastKnownPos = true;
+                enemy.forgetTimer = 0.0f;
+                enemy.repathTimer = 0.0f;
                 SetEnemyState(enemy, EnemyState::Chase);
+            }
             break;
 
         case EnemyState::Chase:
         {
-            if (dist > LOSE_RADIUS)
-            {
-                SetEnemyState(enemy, EnemyState::Idle);
-                break;
-            }
-            if (dist <= ATTACK_RANGE)
+            if (dist <= ATTACK_RANGE && HasLineOfSight(enemy.position, playerPos, obstacles))
             {
                 SetEnemyState(enemy, EnemyState::Attack);
                 break;
             }
 
-            Vector3 dir = (dist > 0.001f) ? Vector3Scale(toPlayer, 1.0f / dist) : Vector3{0.0f, 0.0f, 0.0f};
+            Vector3 targetPos{};
+            if (!GetChaseTarget(enemy, playerPos, dist, dt, obstacles, navGrid, targetPos))
+            {
+                SetEnemyState(enemy, EnemyState::Idle);
+                break;
+            }
+
+            Vector3 toTarget = {targetPos.x - enemy.position.x, 0.0f, targetPos.z - enemy.position.z};
+            float targetDist = Vector3Length(toTarget);
+            Vector3 dir = (targetDist > 0.001f) ? Vector3Scale(toTarget, 1.0f / targetDist) : Vector3{0.0f, 0.0f, 0.0f};
+
             Vector3 sep = ComputeSeparation(enemy, enemies);
             Vector3 moveDir = Vector3Add(dir, Vector3Scale(sep, 0.8f));
             if (Vector3LengthSqr(moveDir) > 0.001f)
@@ -284,8 +379,12 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &player
         }
 
         case EnemyState::Attack:
-            if (dist > ATTACK_RANGE + 0.4f)
+            if (dist > ATTACK_RANGE + 0.4f || !HasLineOfSight(enemy.position, playerPos, obstacles))
             {
+                enemy.lastKnownPlayerPos = playerPos;
+                enemy.hasLastKnownPos = true;
+                enemy.forgetTimer = 0.0f;
+                enemy.repathTimer = 0.0f;
                 SetEnemyState(enemy, EnemyState::Chase);
                 break;
             }
@@ -304,7 +403,8 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &player
     // Remove enemies whose death timer has expired
     enemies.erase(
         std::remove_if(enemies.begin(), enemies.end(),
-                       [](const Enemy &e) { return e.state == EnemyState::Dead && e.deathTimer <= 0.0f; }),
+                       [](const Enemy &e)
+                       { return e.state == EnemyState::Dead && e.deathTimer <= 0.0f; }),
         enemies.end());
 }
 
@@ -315,10 +415,9 @@ void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera, cons
     for (size_t i = 0; i < enemies.size(); ++i)
         order[i] = i;
 
-    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-        return Vector3DistanceSqr(enemies[a].position, camera.position) >
-               Vector3DistanceSqr(enemies[b].position, camera.position);
-    });
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b)
+              { return Vector3DistanceSqr(enemies[a].position, camera.position) >
+                       Vector3DistanceSqr(enemies[b].position, camera.position); });
 
     for (size_t idx : order)
     {

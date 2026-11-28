@@ -3,6 +3,7 @@
 #include <raylib.h>
 #include <vector>
 #include "collisions.h"
+#include "pathfinding.h"
 
 enum class EnemyType
 {
@@ -47,6 +48,13 @@ struct Enemy
     float hitFlashTimer = 0.0f;
     float attackCooldown = 0.0f;
     float deathTimer = 0.0f;
+
+    std::vector<Vector3> path;
+    size_t pathIndex = 0;
+    float repathTimer = 0.0f;
+    float forgetTimer = 0.0f;
+    Vector3 lastKnownPlayerPos{};
+    bool hasLastKnownPos = false;
 };
 
 EnemySprite LoadEnemySprite(const char *imagePath, float baseFrameHeight);
@@ -54,5 +62,5 @@ void UnloadEnemySprite(EnemySprite &sprite);
 void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type = EnemyType::Skeleton);
 AABB GetEnemyAABB(const Enemy &enemy);
 bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 knockbackDir, float knockbackForce);
-void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &playerHealth, float dt, const CollisonList &obstacles);
+void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &playerHealth, float dt, const CollisonList &obstacles, const NavGrid &navGrid);
 void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera, const std::vector<EnemySprite> &sprites);

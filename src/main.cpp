@@ -128,7 +128,7 @@ static void UpdatePlaying(World &world, Player &player, GameCamera &camera, Weap
         }
     }
 
-    UpdateEnemies(world.enemies, player.position, player.health, dt, world.obstacles);
+    UpdateEnemies(world.enemies, player.position, player.health, dt, world.obstacles, world.navGrid);
 }
 
 static void DrawCenteredText(const char *text, int y, int fontSize, Color color)

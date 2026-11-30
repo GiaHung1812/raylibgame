@@ -7,7 +7,7 @@ bool CheckAABBCollision(const AABB &a, const AABB &b)
              a.max.z < b.min.z || b.max.z < a.min.z);
 }
 
-bool CheckWorldCollision(const AABB &box, const CollisonList &obstacles)
+bool CheckWorldCollision(const AABB &box, const CollisionList &obstacles)
 {
     for (const auto &obstacle : obstacles)
     {
@@ -19,7 +19,7 @@ bool CheckWorldCollision(const AABB &box, const CollisonList &obstacles)
     return false;
 }
 
-RayCollision RaycastWorld(Ray ray, float maxDistance, const CollisonList &obstacles)
+RayCollision RaycastWorld(Ray ray, float maxDistance, const CollisionList &obstacles)
 {
     RayCollision closestHit{};
 

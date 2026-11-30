@@ -61,6 +61,6 @@ EnemySprite LoadEnemySprite(const char *imagePath, float baseFrameHeight);
 void UnloadEnemySprite(EnemySprite &sprite);
 void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type = EnemyType::Skeleton);
 AABB GetEnemyAABB(const Enemy &enemy);
-bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 knockbackDir, float knockbackForce);
-void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &playerHealth, float dt, const CollisonList &obstacles, const NavGrid &navGrid);
+bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 attackerPos, float knockbackForce);
+void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &playerHealth, float dt, const CollisionList &obstacles, const NavGrid &navGrid);
 void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera, const std::vector<EnemySprite> &sprites);

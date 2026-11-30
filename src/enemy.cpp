@@ -73,6 +73,15 @@ static void SetEnemyState(Enemy &enemy, EnemyState nextState)
         enemy.attackCooldown = ATTACK_WINDUP;
 }
 
+static void EnterChaseState(Enemy &enemy, Vector3 targetPos)
+{
+    enemy.lastKnownPlayerPos = targetPos;
+    enemy.hasLastKnownPos = true;
+    enemy.forgetTimer = 0.0f;
+    enemy.repathTimer = 0.0f;
+    SetEnemyState(enemy, EnemyState::Chase);
+}
+
 static void UpdateEnemyAnimation(Enemy &enemy, float dt)
 {
     if (enemy.animFrameCount <= 1)
@@ -146,7 +155,7 @@ AABB GetEnemyAABB(const Enemy &enemy)
         {enemy.position.x + enemy.radius, enemy.position.y + enemy.height, enemy.position.z + enemy.radius}};
 }
 
-bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 knockbackDir, float knockbackForce)
+bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 attackerPos, float knockbackForce)
 {
     // Ignore already dead enemies and prevent multiple hits from the same swing
     if (enemy.state == EnemyState::Dead || enemy.lastAttackId == attackId)
@@ -157,7 +166,7 @@ bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 knockbackDir,
     enemy.hitFlashTimer = 0.15f;
 
     // Apply horizontal knockback impulse away from attacker
-    Vector3 flatDir = {knockbackDir.x, 0.0f, knockbackDir.z};
+    Vector3 flatDir = {enemy.position.x - attackerPos.x, 0.0f, enemy.position.z - attackerPos.z};
     if (Vector3LengthSqr(flatDir) > 0.0001f)
     {
         flatDir = Vector3Normalize(flatDir);
@@ -172,7 +181,7 @@ bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 knockbackDir,
     }
     else if (enemy.state == EnemyState::Idle)
     {
-        SetEnemyState(enemy, EnemyState::Chase);
+        EnterChaseState(enemy, attackerPos);
     }
 
     return true;
@@ -201,7 +210,7 @@ static Vector3 ComputeSeparation(const Enemy &self, const std::vector<Enemy> &en
     return push;
 }
 
-static void TranslateEnemyWithCollision(Enemy &enemy, Vector3 delta, const CollisonList &obstacles)
+static void TranslateEnemyWithCollision(Enemy &enemy, Vector3 delta, const CollisionList &obstacles)
 {
     enemy.position.x += delta.x;
     if (CheckWorldCollision(GetEnemyAABB(enemy), obstacles))
@@ -212,12 +221,12 @@ static void TranslateEnemyWithCollision(Enemy &enemy, Vector3 delta, const Colli
         enemy.position.z -= delta.z;
 }
 
-static void MoveEnemyWithCollision(Enemy &enemy, Vector3 moveVel, float dt, const CollisonList &obstacles)
+static void MoveEnemyWithCollision(Enemy &enemy, Vector3 moveVel, float dt, const CollisionList &obstacles)
 {
     TranslateEnemyWithCollision(enemy, Vector3Scale(moveVel, dt), obstacles);
 }
 
-static bool HasLineOfSight(Vector3 from, Vector3 to, const CollisonList &obstacles)
+static bool HasLineOfSight(Vector3 from, Vector3 to, const CollisionList &obstacles)
 {
     Vector3 start = {from.x, from.y + 1.0f, from.z};
     Vector3 end = {to.x, to.y + 1.0f, to.z};
@@ -232,7 +241,7 @@ static bool HasLineOfSight(Vector3 from, Vector3 to, const CollisonList &obstacl
 }
 
 static bool GetChaseTarget(Enemy &enemy, Vector3 playerPos, float dist, float dt,
-                           const CollisonList &obstacles, const NavGrid &navGrid, Vector3 &outTarget)
+                           const CollisionList &obstacles, const NavGrid &navGrid, Vector3 &outTarget)
 {
     bool canSee = (dist <= LOSE_RADIUS) && HasLineOfSight(enemy.position, playerPos, obstacles);
     if (canSee)
@@ -293,7 +302,7 @@ static bool GetChaseTarget(Enemy &enemy, Vector3 playerPos, float dist, float dt
 }
 
 void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &playerHealth, float dt,
-                   const CollisonList &obstacles, const NavGrid &navGrid)
+                   const CollisionList &obstacles, const NavGrid &navGrid)
 {
     for (auto &enemy : enemies)
     {
@@ -341,13 +350,7 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &player
         {
         case EnemyState::Idle:
             if (dist <= DETECT_RADIUS && HasLineOfSight(enemy.position, playerPos, obstacles))
-            {
-                enemy.lastKnownPlayerPos = playerPos;
-                enemy.hasLastKnownPos = true;
-                enemy.forgetTimer = 0.0f;
-                enemy.repathTimer = 0.0f;
-                SetEnemyState(enemy, EnemyState::Chase);
-            }
+                EnterChaseState(enemy, playerPos);
             break;
 
         case EnemyState::Chase:
@@ -381,11 +384,7 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &player
         case EnemyState::Attack:
             if (dist > ATTACK_RANGE + 0.4f || !HasLineOfSight(enemy.position, playerPos, obstacles))
             {
-                enemy.lastKnownPlayerPos = playerPos;
-                enemy.hasLastKnownPos = true;
-                enemy.forgetTimer = 0.0f;
-                enemy.repathTimer = 0.0f;
-                SetEnemyState(enemy, EnemyState::Chase);
+                EnterChaseState(enemy, playerPos);
                 break;
             }
             if (enemy.attackCooldown <= 0.0f)
@@ -433,7 +432,8 @@ void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera, cons
 
         const EnemySprite &sprite = sprites[typeIdx];
         const EnemyAnimClip &clip = GetAnimClip(enemy.type, enemy.state);
-        int frameIdx = Clamp(enemy.animFrame, 0, static_cast<int>(clip.frames.size()) - 1);
+        int maxFrame = static_cast<int>(clip.frames.size()) - 1;
+        int frameIdx = std::max(0, std::min(enemy.animFrame, maxFrame));
         Rectangle srcRect = clip.frames[frameIdx];
 
         // Preserve sprite aspect ratio relative to standing frame height

@@ -55,6 +55,49 @@ static void EnterPlayingState(World &world, Player &player, GameCamera &camera, 
     currentState = GameState::Playing;
 }
 
+static void HandleMeleeAttack(World &world, const Player &player, const GameCamera &camera, const Weapon &weapon,
+                              Vector3 &lastHitPoint, float &hitIndicatorTimer, float &hitStopTimer)
+{
+    Vector3 rayDir = Vector3Normalize(Vector3Subtract(camera.playerCamera.target, camera.playerCamera.position));
+    Ray attackRay = {camera.playerCamera.position, rayDir};
+    const float meleeRange = 2.5f;
+
+    // Clamp melee reach against closest wall so swings cannot hit through walls
+    RayCollision wallHit = RaycastWorld(attackRay, meleeRange, world.obstacles);
+    float maxHitDist = wallHit.hit ? wallHit.distance : meleeRange;
+
+    Enemy *closestEnemy = nullptr;
+    RayCollision closestEnemyHit{};
+
+    for (auto &enemy : world.enemies)
+    {
+        if (enemy.state == EnemyState::Dead)
+            continue;
+
+        AABB box = GetEnemyAABB(enemy);
+        RayCollision hit = GetRayCollisionBox(attackRay, {box.min, box.max});
+        if (hit.hit && hit.distance >= 0.0f && hit.distance <= maxHitDist &&
+            (!closestEnemy || hit.distance < closestEnemyHit.distance))
+        {
+            closestEnemy = &enemy;
+            closestEnemyHit = hit;
+        }
+    }
+
+    float knockbackForce = (weapon.currentAttack == SwordAttackType::Stab) ? 10.0f : 6.0f;
+    if (closestEnemy && DamageEnemy(*closestEnemy, GetWeaponDamage(weapon), weapon.attackId, player.position, knockbackForce))
+    {
+        lastHitPoint = closestEnemyHit.point;
+        hitIndicatorTimer = 0.4f;
+        hitStopTimer = (weapon.currentAttack == SwordAttackType::Stab) ? 0.055f : 0.035f;
+    }
+    else if (wallHit.hit)
+    {
+        lastHitPoint = wallHit.point;
+        hitIndicatorTimer = 0.4f;
+    }
+}
+
 static void UpdatePlaying(World &world, Player &player, GameCamera &camera, Weapon &weapon,
                           Vector3 &lastHitPoint, float &hitIndicatorTimer, float &hitStopTimer, float dt)
 {
@@ -87,46 +130,7 @@ static void UpdatePlaying(World &world, Player &player, GameCamera &camera, Weap
 
     bool isMoving = player.isGrounded && (player.velocity.x * player.velocity.x + player.velocity.z * player.velocity.z > 0.01f);
     if (UpdateWeapon(weapon, isMoving, dt))
-    {
-        Vector3 rayDir = Vector3Normalize(Vector3Subtract(camera.playerCamera.target, camera.playerCamera.position));
-        Ray attackRay = {camera.playerCamera.position, rayDir};
-        const float meleeRange = 2.5f;
-
-        // Clamp melee reach against closest wall so swings cannot hit through walls
-        RayCollision wallHit = RaycastWorld(attackRay, meleeRange, world.obstacles);
-        float maxHitDist = wallHit.hit ? wallHit.distance : meleeRange;
-
-        Enemy *closestEnemy = nullptr;
-        RayCollision closestEnemyHit{};
-
-        for (auto &enemy : world.enemies)
-        {
-            if (enemy.state == EnemyState::Dead)
-                continue;
-
-            AABB box = GetEnemyAABB(enemy);
-            RayCollision hit = GetRayCollisionBox(attackRay, {box.min, box.max});
-            if (hit.hit && hit.distance >= 0.0f && hit.distance <= maxHitDist &&
-                (!closestEnemy || hit.distance < closestEnemyHit.distance))
-            {
-                closestEnemy = &enemy;
-                closestEnemyHit = hit;
-            }
-        }
-
-        float knockbackForce = (weapon.currentAttack == SwordAttackType::Stab) ? 10.0f : 6.0f;
-        if (closestEnemy && DamageEnemy(*closestEnemy, GetWeaponDamage(weapon), weapon.attackId, rayDir, knockbackForce))
-        {
-            lastHitPoint = closestEnemyHit.point;
-            hitIndicatorTimer = 0.4f;
-            hitStopTimer = (weapon.currentAttack == SwordAttackType::Stab) ? 0.055f : 0.035f;
-        }
-        else if (wallHit.hit)
-        {
-            lastHitPoint = wallHit.point;
-            hitIndicatorTimer = 0.4f;
-        }
-    }
+        HandleMeleeAttack(world, player, camera, weapon, lastHitPoint, hitIndicatorTimer, hitStopTimer);
 
     UpdateEnemies(world.enemies, player.position, player.health, dt, world.obstacles, world.navGrid);
 }

@@ -28,7 +28,7 @@ static void ResetLevel(World &world, Player &player, GameCamera &camera, Weapon 
         };
         DefaultSpawn defaults[2] = {
             {{-4.0f, 0.0f, -6.0f}, EnemyType::Skeleton},
-            {{4.0f, 0.0f, -6.0f}, EnemyType::Deckhand}};
+            {{4.0f, 0.0f, -6.0f}, EnemyType::Goblin}};
 
         for (const auto &sp : defaults)
         {
@@ -195,8 +195,8 @@ int main()
 
     // Indexed by EnemyType enum order
     std::vector<EnemySprite> enemySprites = {
-        LoadEnemySprite("assets/skeletonSheet.png", 200.0f),
-        LoadEnemySprite("assets/deckhand.png", 37.0f)};
+        LoadEnemySprite("assets/sprites/skeletonSheet.png", 200.0f),
+        LoadEnemySprite("assets/sprites/goblinSheet.png", 409.6f, true)};
 
     GameState currentState = GameState::Playing;
     Vector3 lastHitPoint = {0.0f, 0.0f, 0.0f};

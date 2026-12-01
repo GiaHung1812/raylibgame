@@ -73,7 +73,7 @@ bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSp
             else if (pixelColor.b > 200 && pixelColor.r < 50 && pixelColor.g < 50)
             {
                 Enemy enemy;
-                InitEnemy(enemy, {worldX, 0.0f, worldZ}, EnemyType::Deckhand);
+                InitEnemy(enemy, {worldX, 0.0f, worldZ}, EnemyType::Goblin);
                 world.enemies.push_back(enemy);
             }
         }

@@ -8,7 +8,7 @@
 enum class EnemyType
 {
     Skeleton,
-    Deckhand
+    Goblin
 };
 
 enum class EnemyState
@@ -57,7 +57,7 @@ struct Enemy
     bool hasLastKnownPos = false;
 };
 
-EnemySprite LoadEnemySprite(const char *imagePath, float baseFrameHeight);
+EnemySprite LoadEnemySprite(const char *imagePath, float baseFrameHeight, bool removeBlackBg = false);
 void UnloadEnemySprite(EnemySprite &sprite);
 void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type = EnemyType::Skeleton);
 AABB GetEnemyAABB(const Enemy &enemy);

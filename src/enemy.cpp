@@ -2,6 +2,8 @@
 #include <raymath.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <queue>
 
 constexpr float DETECT_RADIUS = 10.0f;
 constexpr float LOSE_RADIUS = 14.0f;
@@ -38,17 +40,16 @@ static const EnemyAnimClip &GetAnimClip(EnemyType type, EnemyState state)
         {MakeGridRowFrames(200.0f, 200.0f, 4, 4), 0.16f, false}, // Dead
     };
 
-    // Exact frame bounds cropped to exclude text labels in assets/deckhand.png
-    static const EnemyAnimClip deckhandClips[4] = {
-        {{{11, 10, 23, 37}, {45, 10, 21, 37}, {78, 10, 22, 37}}, 0.28f, true},
-        {{{177, 10, 29, 37}, {210, 10, 23, 37}, {243, 10, 29, 37}, {277, 10, 28, 37}, {310, 10, 29, 37}}, 0.12f, true},
-        {{{4, 105, 35, 38}, {53, 104, 25, 38}, {94, 100, 27, 43}, {135, 106, 36, 36}, {174, 105, 31, 38}}, 0.11f, true},
-        {{{10, 153, 25, 38}, {51, 153, 26, 38}, {95, 153, 26, 38}, {136, 158, 26, 31}, {177, 160, 27, 29}, {217, 161, 30, 28}, {256, 169, 39, 22}, {300, 169, 40, 23}}, 0.12f, false},
+    static const EnemyAnimClip goblinClips[4] = {
+        {MakeGridRowFrames(409.6f, 409.6f, 0, 1), 0.20f, true},  // Idle
+        {MakeGridRowFrames(409.6f, 409.6f, 1, 4), 0.14f, true},  // Chase
+        {MakeGridRowFrames(409.6f, 409.6f, 2, 5), 0.12f, true},  // Attack
+        {MakeGridRowFrames(409.6f, 409.6f, 4, 4), 0.16f, false}, // Dead
     };
 
     size_t stateIdx = static_cast<size_t>(state);
-    if (type == EnemyType::Deckhand)
-        return deckhandClips[stateIdx];
+    if (type == EnemyType::Goblin)
+        return goblinClips[stateIdx];
     return skeletonClips[stateIdx];
 }
 
@@ -102,11 +103,84 @@ static void UpdateEnemyAnimation(Enemy &enemy, float dt)
     }
 }
 
-EnemySprite LoadEnemySprite(const char *imagePath, float baseFrameHeight)
+static Texture2D LoadTextureRemovingBlackBg(Image &img)
+{
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    Color *pixels = LoadImageColors(img);
+    if (!pixels)
+        return LoadTextureFromImage(img);
+
+    const int w = img.width;
+    const int h = img.height;
+    std::vector<uint8_t> visited(static_cast<size_t>(w) * h, 0);
+    std::queue<int> frontier;
+
+    auto tryEnqueue = [&](int x, int y)
+    {
+        if (x < 0 || x >= w || y < 0 || y >= h)
+            return;
+        int idx = y * w + x;
+        if (visited[idx])
+            return;
+        Color c = pixels[idx];
+        // Flood-fill only near-black outer background so dark inner outlines stay intact
+        if (c.a > 0 && c.r <= 12 && c.g <= 12 && c.b <= 12)
+        {
+            visited[idx] = 1;
+            frontier.push(idx);
+        }
+    };
+
+    for (int x = 0; x < w; ++x)
+    {
+        tryEnqueue(x, 0);
+        tryEnqueue(x, h - 1);
+    }
+    for (int y = 1; y < h - 1; ++y)
+    {
+        tryEnqueue(0, y);
+        tryEnqueue(w - 1, y);
+    }
+
+    while (!frontier.empty())
+    {
+        int idx = frontier.front();
+        frontier.pop();
+        pixels[idx] = BLANK;
+
+        int cx = idx % w;
+        int cy = idx / w;
+        tryEnqueue(cx + 1, cy);
+        tryEnqueue(cx - 1, cy);
+        tryEnqueue(cx, cy + 1);
+        tryEnqueue(cx, cy - 1);
+    }
+
+    Texture2D tex = LoadTextureFromImage(img);
+    if (tex.id != 0)
+        UpdateTexture(tex, pixels);
+    UnloadImageColors(pixels);
+    return tex;
+}
+
+EnemySprite LoadEnemySprite(const char *imagePath, float baseFrameHeight, bool removeBlackBg)
 {
     EnemySprite sprite;
     sprite.baseFrameHeight = (baseFrameHeight > 0.0f) ? baseFrameHeight : 1.0f;
-    sprite.texture = LoadTexture(imagePath);
+
+    if (removeBlackBg)
+    {
+        Image img = LoadImage(imagePath);
+        if (img.data != nullptr)
+        {
+            sprite.texture = LoadTextureRemovingBlackBg(img);
+            UnloadImage(img);
+        }
+    }
+    else
+    {
+        sprite.texture = LoadTexture(imagePath);
+    }
 
     if (sprite.texture.id != 0)
         SetTextureFilter(sprite.texture, TEXTURE_FILTER_POINT);
@@ -130,8 +204,8 @@ void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type)
     enemy.velocity = {0.0f, 0.0f, 0.0f};
     enemy.radius = 0.4f;
     enemy.height = 1.75f;
-    enemy.speed = (type == EnemyType::Deckhand) ? 3.1f : 2.6f;
-    enemy.maxHealth = (type == EnemyType::Deckhand) ? 120.0f : 100.0f;
+    enemy.speed = (type == EnemyType::Goblin) ? 3.4f : 2.6f;
+    enemy.maxHealth = (type == EnemyType::Goblin) ? 80.0f : 100.0f;
     enemy.health = enemy.maxHealth;
 
     ApplyStateAnimation(enemy, EnemyState::Idle);

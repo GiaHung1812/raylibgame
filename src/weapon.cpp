@@ -7,10 +7,10 @@ void ResetWeapon(Weapon &weapon)
     weapon.currentAttack = SwordAttackType::RightSlash;
     weapon.forwardOffset = 0.46f;
     weapon.sideOffset = 0.30f;
-    weapon.verticalOffset = -0.36f;
-    weapon.basePitchDeg = -14.0f;
-    weapon.baseYawDeg = 14.0f;
-    weapon.baseRollDeg = 6.0f;
+    weapon.verticalOffset = -0.41f;
+    weapon.basePitchDeg = 29.8f;
+    weapon.baseYawDeg = -2.3f;
+    weapon.baseRollDeg = 14.7f;
     weapon.scale = {0.017f, 0.017f, 0.017f};
 
     weapon.swingTimer = 0.0f;
@@ -22,6 +22,7 @@ void ResetWeapon(Weapon &weapon)
     weapon.attackForwardOffset = 0.0f;
     weapon.attackSideOffset = 0.0f;
     weapon.attackVerticalOffset = 0.0f;
+    weapon.attackPitchDeg = 0.0f;
     weapon.attackYawDeg = 0.0f;
     weapon.attackRollDeg = 0.0f;
 
@@ -50,7 +51,7 @@ static SwordAttackType GetComboAttack(int comboIndex)
     case 1:
         return SwordAttackType::LeftSlash;
     case 2:
-        return SwordAttackType::Stab;
+        return SwordAttackType::HeavySlash;
     default:
         return SwordAttackType::RightSlash;
     }
@@ -79,7 +80,7 @@ float GetWeaponDamage(const Weapon &weapon)
         return 25.0f;
     case SwordAttackType::LeftSlash:
         return 25.0f;
-    case SwordAttackType::Stab:
+    case SwordAttackType::HeavySlash:
         return 50.0f;
     }
     return 25.0f;
@@ -100,74 +101,92 @@ static void UpdateWeaponBobbing(Weapon &weapon, bool isMoving, float dt)
     weapon.bobSide = Lerp(weapon.bobSide, 0.0f, dt * 8.0f);
 }
 
-static void UpdateRightSlashMotion(Weapon &weapon, float t)
+struct SlashPose
 {
-    // Fast downstroke followed by deceleration
-    float tFast = Clamp(t * 2.0f, 0.0f, 1.0f);
-    float arc = sinf(tFast * (PI * 0.6f));
+    float forward;
+    float side;
+    float vertical;
+    float pitchDeg;
+    float yawDeg;
+    float rollDeg;
+};
 
-    weapon.swingOffset = arc * 0.15f;
-    weapon.verticalSwingOffset = -arc * 0.25f;
-    weapon.horizontalSwingOffset = -arc * 0.25f;
+// Interpolate smoothly: Rest(0) -> Windup corner -> Fast diagonal slash -> Follow-through
+static void ApplySlashMotion(Weapon &weapon, float t, float windupEnd, float slashEnd,
+                             const SlashPose &windup, const SlashPose &endPose)
+{
+    float forward = 0.0f;
+    float side = 0.0f;
+    float vertical = 0.0f;
+    float pitch = 0.0f;
+    float yaw = 0.0f;
+    float roll = 0.0f;
 
+    if (t < windupEnd)
+    {
+        float p = sinf((t / windupEnd) * PI * 0.5f);
+        forward = windup.forward * p;
+        side = windup.side * p;
+        vertical = windup.vertical * p;
+        pitch = windup.pitchDeg * p;
+        yaw = windup.yawDeg * p;
+        roll = windup.rollDeg * p;
+    }
+    else if (t < slashEnd)
+    {
+        float p = sinf(((t - windupEnd) / (slashEnd - windupEnd)) * PI * 0.5f);
+        forward = Lerp(windup.forward, endPose.forward, p) + sinf(p * PI) * 0.12f;
+        side = Lerp(windup.side, endPose.side, p);
+        vertical = Lerp(windup.vertical, endPose.vertical, p);
+        pitch = Lerp(windup.pitchDeg, endPose.pitchDeg, p);
+        yaw = Lerp(windup.yawDeg, endPose.yawDeg, p);
+        roll = Lerp(windup.rollDeg, endPose.rollDeg, p);
+    }
+    else
+    {
+        float p = (t - slashEnd) / (1.0f - slashEnd);
+        float settle = 1.0f - 0.12f * p;
+        forward = endPose.forward * settle;
+        side = endPose.side * settle;
+        vertical = endPose.vertical * settle;
+        pitch = endPose.pitchDeg * settle;
+        yaw = endPose.yawDeg * settle;
+        roll = endPose.rollDeg * settle;
+    }
+
+    weapon.swingOffset = forward;
+    weapon.horizontalSwingOffset = side;
+    weapon.verticalSwingOffset = vertical;
     weapon.attackForwardOffset = 0.0f;
     weapon.attackSideOffset = 0.0f;
     weapon.attackVerticalOffset = 0.0f;
+    weapon.attackPitchDeg = pitch;
+    weapon.attackYawDeg = yaw;
+    weapon.attackRollDeg = roll;
+}
 
-    weapon.attackYawDeg = arc * -35.0f;
-    weapon.attackRollDeg = arc * 25.0f;
+static void UpdateRightSlashMotion(Weapon &weapon, float t)
+{
+    // Diagonal slash: upper-right corner -> lower-left corner across crosshair
+    const SlashPose windup = {-0.04f, 0.22f, 0.42f, 12.0f, -22.0f, -38.0f};
+    const SlashPose finish = {0.10f, -0.58f, -0.14f, -34.0f, 48.0f, 65.0f};
+    ApplySlashMotion(weapon, t, 0.20f, 0.58f, windup, finish);
 }
 
 static void UpdateLeftSlashMotion(Weapon &weapon, float t)
 {
-    float tFast = Clamp(t * 1.8f, 0.0f, 1.0f);
-    float arc = sinf(tFast * (PI * 0.6f));
-
-    weapon.swingOffset = arc * 0.15f;
-    weapon.verticalSwingOffset = -arc * 0.22f;
-    weapon.horizontalSwingOffset = arc * 0.28f;
-
-    // Shift starting pose toward left side for backhand sweep
-    weapon.attackForwardOffset = 0.08f;
-    weapon.attackSideOffset = -0.32f;
-    weapon.attackVerticalOffset = 0.02f;
-
-    weapon.attackYawDeg = arc * 30.0f;
-    weapon.attackRollDeg = -45.0f;
+    // Reverse diagonal slash: upper-left corner -> lower-right corner across crosshair
+    const SlashPose windup = {-0.04f, -0.68f, 0.38f, 10.0f, 34.0f, 54.0f};
+    const SlashPose finish = {0.10f, 0.22f, -0.16f, -32.0f, -38.0f, -55.0f};
+    ApplySlashMotion(weapon, t, 0.20f, 0.58f, windup, finish);
 }
 
-static void UpdateStabMotion(Weapon &weapon, float t)
+static void UpdateHeavySlashMotion(Weapon &weapon, float t)
 {
-    // Three-phase thrust: quick extend, brief hold, smooth retract
-    const float extendEnd = 0.30f;
-    const float holdEnd = 0.75f;
-    float jab = 0.0f;
-
-    if (t < extendEnd)
-    {
-        float p = t / extendEnd;
-        jab = sinf(p * PI * 0.5f);
-    }
-    else if (t < holdEnd)
-    {
-        jab = 1.0f;
-    }
-    else
-    {
-        float p = (t - holdEnd) / (1.0f - holdEnd);
-        jab = 1.0f - p;
-    }
-
-    weapon.swingOffset = jab * 0.42f;
-    weapon.horizontalSwingOffset = 0.0f;
-    weapon.verticalSwingOffset = 0.05f * jab;
-
-    weapon.attackForwardOffset = 0.10f;
-    weapon.attackSideOffset = -0.10f;
-    weapon.attackVerticalOffset = 0.04f;
-
-    weapon.attackYawDeg = 0.0f;
-    weapon.attackRollDeg = -15.0f * jab;
+    // High overhead diagonal cleave finishing heavy combo
+    const SlashPose windup = {-0.06f, -0.05f, 0.52f, 22.0f, -8.0f, -16.0f};
+    const SlashPose finish = {0.16f, -0.44f, -0.22f, -52.0f, 26.0f, 38.0f};
+    ApplySlashMotion(weapon, t, 0.25f, 0.62f, windup, finish);
 }
 
 bool UpdateWeapon(Weapon &weapon, bool isMoving, float dt)
@@ -190,8 +209,8 @@ bool UpdateWeapon(Weapon &weapon, bool isMoving, float dt)
         case SwordAttackType::LeftSlash:
             UpdateLeftSlashMotion(weapon, t);
             break;
-        case SwordAttackType::Stab:
-            UpdateStabMotion(weapon, t);
+        case SwordAttackType::HeavySlash:
+            UpdateHeavySlashMotion(weapon, t);
             break;
         }
 
@@ -225,6 +244,7 @@ bool UpdateWeapon(Weapon &weapon, bool isMoving, float dt)
         weapon.attackForwardOffset = Lerp(weapon.attackForwardOffset, 0.0f, dt * returnSpeed);
         weapon.attackSideOffset = Lerp(weapon.attackSideOffset, 0.0f, dt * returnSpeed);
         weapon.attackVerticalOffset = Lerp(weapon.attackVerticalOffset, 0.0f, dt * returnSpeed);
+        weapon.attackPitchDeg = Lerp(weapon.attackPitchDeg, 0.0f, dt * returnSpeed);
         weapon.attackYawDeg = Lerp(weapon.attackYawDeg, 0.0f, dt * returnSpeed);
         weapon.attackRollDeg = Lerp(weapon.attackRollDeg, 0.0f, dt * returnSpeed);
     }
@@ -253,19 +273,19 @@ void DrawWeapon(const Weapon &weapon, const Camera3D &camera)
     swordPos = Vector3Add(swordPos, Vector3Scale(camRight, blendedSide));
     swordPos = Vector3Add(swordPos, Vector3Scale(camUp, blendedVertical));
 
-    // Orientation matrices aligning the GLB model to view space
+    // Apply rest pose to GLB model, then slash in view space, then transform to camera world space
     Matrix cameraRot = QuaternionToMatrix(q);
     Matrix baseRoll = MatrixRotateZ(weapon.baseRollDeg * DEG2RAD);
     Matrix basePitch = MatrixRotateX(weapon.basePitchDeg * DEG2RAD);
     Matrix baseYaw = MatrixRotateY(weapon.baseYawDeg * DEG2RAD);
+    Matrix baseRot = MatrixMultiply(MatrixMultiply(baseRoll, basePitch), baseYaw);
+
+    Matrix attackPitch = MatrixRotateX(weapon.attackPitchDeg * DEG2RAD);
     Matrix attackYaw = MatrixRotateY(weapon.attackYawDeg * DEG2RAD);
     Matrix attackRoll = MatrixRotateZ(weapon.attackRollDeg * DEG2RAD);
+    Matrix attackRot = MatrixMultiply(MatrixMultiply(attackPitch, attackRoll), attackYaw);
 
-    Matrix extraRot = MatrixMultiply(baseRoll, basePitch);
-    extraRot = MatrixMultiply(extraRot, baseYaw);
-    extraRot = MatrixMultiply(extraRot, attackYaw);
-    extraRot = MatrixMultiply(extraRot, attackRoll);
-    Matrix finalRot = MatrixMultiply(extraRot, cameraRot);
+    Matrix finalRot = MatrixMultiply(MatrixMultiply(baseRot, attackRot), cameraRot);
 
     Vector3 finalAxis = {1.0f, 0.0f, 0.0f};
     float finalAngleRad = 0.0f;

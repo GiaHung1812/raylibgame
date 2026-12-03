@@ -12,7 +12,7 @@ enum class SwordAttackType
 {
     RightSlash,
     LeftSlash,
-    Stab
+    HeavySlash
 };
 
 struct Weapon
@@ -25,10 +25,10 @@ struct Weapon
     // Rest pose offsets
     float forwardOffset = 0.46f;
     float sideOffset = 0.30f;
-    float verticalOffset = -0.36f;
-    float basePitchDeg = -14.0f;
-    float baseYawDeg = 14.0f;
-    float baseRollDeg = 6.0f;
+    float verticalOffset = -0.41f;
+    float basePitchDeg = 29.8f;
+    float baseYawDeg = -2.3f;
+    float baseRollDeg = 14.7f;
 
     // Swing animation parameters
     float swingTimer = 0.0f;
@@ -42,6 +42,7 @@ struct Weapon
     float attackSideOffset = 0.0f;
     float attackVerticalOffset = 0.0f;
 
+    float attackPitchDeg = 0.0f;
     float attackYawDeg = 0.0f;
     float attackRollDeg = 0.0f;
 

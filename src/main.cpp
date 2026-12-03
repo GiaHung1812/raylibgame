@@ -84,12 +84,12 @@ static void HandleMeleeAttack(World &world, const Player &player, const GameCame
         }
     }
 
-    float knockbackForce = (weapon.currentAttack == SwordAttackType::Stab) ? 10.0f : 6.0f;
+    float knockbackForce = (weapon.currentAttack == SwordAttackType::HeavySlash) ? 10.0f : 6.0f;
     if (closestEnemy && DamageEnemy(*closestEnemy, GetWeaponDamage(weapon), weapon.attackId, player.position, knockbackForce))
     {
         lastHitPoint = closestEnemyHit.point;
         hitIndicatorTimer = 0.4f;
-        hitStopTimer = (weapon.currentAttack == SwordAttackType::Stab) ? 0.055f : 0.035f;
+        hitStopTimer = (weapon.currentAttack == SwordAttackType::HeavySlash) ? 0.055f : 0.035f;
     }
     else if (wallHit.hit)
     {

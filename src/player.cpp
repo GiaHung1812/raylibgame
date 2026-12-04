@@ -18,6 +18,7 @@ void InitPlayer(Player &player, Vector3 startPos)
     player.isGrounded = false;
     player.bobTimer = 0.0f;
     player.bobOffset = 0.0f;
+    player.inventory.clear();
 }
 
 void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, float deltaTime, const std::vector<AABB> &obstacles)

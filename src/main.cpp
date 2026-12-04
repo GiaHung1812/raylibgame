@@ -5,6 +5,7 @@
 #include "collisions.h"
 #include "world.h"
 #include "weapon.h"
+#include "item.h"
 
 enum class GameState
 {
@@ -55,6 +56,24 @@ static void EnterPlayingState(World &world, Player &player, GameCamera &camera, 
     currentState = GameState::Playing;
 }
 
+static void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy)
+{
+    Vector3 dropPos = {enemy.position.x, 0.0f, enemy.position.z};
+    Vector3 goldPos = {enemy.position.x + 0.3f, 0.0f, enemy.position.z};
+
+    switch (enemy.type)
+    {
+    case EnemyType::Skeleton:
+        SpawnPickup(pickups, ItemType::Key, dropPos, 1);
+        SpawnPickup(pickups, ItemType::Gold, goldPos, 10);
+        break;
+    case EnemyType::Goblin:
+        SpawnPickup(pickups, ItemType::HealthPotion, dropPos, 1);
+        SpawnPickup(pickups, ItemType::Gold, goldPos, 5);
+        break;
+    }
+}
+
 static void HandleMeleeAttack(World &world, const Player &player, const GameCamera &camera, const Weapon &weapon,
                               Vector3 &lastHitPoint, float &hitIndicatorTimer, float &hitStopTimer)
 {
@@ -90,6 +109,9 @@ static void HandleMeleeAttack(World &world, const Player &player, const GameCame
         lastHitPoint = closestEnemyHit.point;
         hitIndicatorTimer = 0.4f;
         hitStopTimer = (weapon.currentAttack == SwordAttackType::HeavySlash) ? 0.055f : 0.035f;
+
+        if (closestEnemy->state == EnemyState::Dead)
+            DropEnemyLoot(world.pickups, *closestEnemy);
     }
     else if (wallHit.hit)
     {
@@ -133,6 +155,13 @@ static void UpdatePlaying(World &world, Player &player, GameCamera &camera, Weap
         HandleMeleeAttack(world, player, camera, weapon, lastHitPoint, hitIndicatorTimer, hitStopTimer);
 
     UpdateEnemies(world.enemies, player.position, player.health, dt, world.obstacles, world.navGrid);
+    UpdatePickups(world.pickups, player, dt);
+
+    if (IsKeyPressed(KEY_H) && GetItemCount(player, ItemType::HealthPotion) > 0 && player.health < 100.0f)
+    {
+        player.inventory[ItemType::HealthPotion] -= 1;
+        player.health = fminf(100.0f, player.health + 35.0f);
+    }
 }
 
 static void DrawCenteredText(const char *text, int y, int fontSize, Color color)
@@ -164,6 +193,14 @@ static void DrawHUD(const Player &player, const World &world, bool hitActive)
     DrawRectangle(barX + 2, barY + 2, (int)((barW - 4) * hpRatio), barH - 4, RED);
     DrawRectangleLines(barX, barY, barW, barH, DARKGRAY);
     DrawText(TextFormat("HP: %.0f / 100", player.health), barX + 10, barY + 3, 18, WHITE);
+
+    // Inventory counters above health bar
+    DrawText(TextFormat("Potions [H]: %d  Mana: %d  Keys: %d  Gold: %d",
+                        GetItemCount(player, ItemType::HealthPotion),
+                        GetItemCount(player, ItemType::ManaPotion),
+                        GetItemCount(player, ItemType::Key),
+                        GetItemCount(player, ItemType::Gold)),
+             barX, barY - 24, 18, DARKGRAY);
 
     // Remaining enemies counter
     DrawText(TextFormat("Enemies: %d", (int)world.enemies.size()), 10, 35, 20, DARKGRAY);
@@ -237,6 +274,7 @@ int main()
         BeginMode3D(camera.playerCamera);
         DrawGrid(100, 1.0f);
         DrawWorld(world);
+        DrawPickups(world.pickups);
         DrawEnemies(world.enemies, camera.playerCamera, enemySprites);
         if (hitIndicatorTimer > 0.0f)
             DrawSphere(lastHitPoint, 0.08f, ORANGE);

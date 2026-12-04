@@ -1,8 +1,10 @@
 #pragma once
 
 #include <raylib.h>
+#include <map>
 #include <vector>
 #include "collisions.h"
+#include "item.h"
 
 struct Player
 {
@@ -15,6 +17,7 @@ struct Player
     bool isGrounded;
     float bobTimer;
     float bobOffset;
+    std::map<ItemType, int> inventory;
 };
 
 void InitPlayer(Player &player, Vector3 startPos);

@@ -3,12 +3,14 @@
 #include <vector>
 #include "collisions.h"
 #include "enemy.h"
+#include "item.h"
 #include "pathfinding.h"
 
 struct World
 {
     std::vector<AABB> obstacles;
     std::vector<Enemy> enemies;
+    std::vector<Pickup> pickups;
     NavGrid navGrid;
 };
 

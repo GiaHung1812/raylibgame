@@ -22,6 +22,7 @@ void InitWorld(World &world)
     // Example obstacles (placed in front of and around the player spawn)
     world.obstacles.clear();
     world.enemies.clear();
+    world.pickups.clear();
     world.obstacles.push_back(CreateWorldAABB({0.0f, 0.0f, -3.0f}, {2.0f, 1.0f, 1.5f})); // Low step crate (1m tall)
     world.obstacles.push_back(CreateWorldAABB({0.0f, 0.0f, -5.0f}, {2.0f, 2.0f, 2.0f})); // Main box (2m tall)
     world.obstacles.push_back(CreateWorldAABB({4.0f, 0.0f, -8.0f}, {2.0f, 3.0f, 2.0f}));
@@ -40,6 +41,7 @@ bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSp
     }
     world.obstacles.clear();
     world.enemies.clear();
+    world.pickups.clear();
 
     float halfWidth = (float)mapImage.width * 0.5f;
     float halfHeight = (float)mapImage.height * 0.5f;

@@ -162,6 +162,9 @@ static void UpdatePlaying(World &world, Player &player, GameCamera &camera, Weap
         player.inventory[ItemType::HealthPotion] -= 1;
         player.health = fminf(100.0f, player.health + 35.0f);
     }
+
+    if (IsKeyPressed(KEY_E))
+        TryOpenNearestDoor(world, player);
 }
 
 static void DrawCenteredText(const char *text, int y, int fontSize, Color color)
@@ -201,6 +204,15 @@ static void DrawHUD(const Player &player, const World &world, bool hitActive)
                         GetItemCount(player, ItemType::Key),
                         GetItemCount(player, ItemType::Gold)),
              barX, barY - 24, 18, DARKGRAY);
+
+    // Door interaction prompt near center crosshair
+    if (FindNearestClosedDoor(world, player.position) != nullptr)
+    {
+        if (GetItemCount(player, ItemType::Key) > 0)
+            DrawCenteredText("[E] Open Locked Door (1 Key)", midY + 40, 20, YELLOW);
+        else
+            DrawCenteredText("Locked Door - Need a Key", midY + 40, 20, ORANGE);
+    }
 
     // Remaining enemies counter
     DrawText(TextFormat("Enemies: %d", (int)world.enemies.size()), 10, 35, 20, DARKGRAY);

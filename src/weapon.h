@@ -38,10 +38,6 @@ struct Weapon
     float horizontalSwingOffset = 0.0f;
     float verticalSwingOffset = 0.0f;
 
-    float attackForwardOffset = 0.0f;
-    float attackSideOffset = 0.0f;
-    float attackVerticalOffset = 0.0f;
-
     float attackPitchDeg = 0.0f;
     float attackYawDeg = 0.0f;
     float attackRollDeg = 0.0f;

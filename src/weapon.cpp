@@ -19,9 +19,6 @@ void ResetWeapon(Weapon &weapon)
     weapon.horizontalSwingOffset = 0.0f;
     weapon.verticalSwingOffset = 0.0f;
 
-    weapon.attackForwardOffset = 0.0f;
-    weapon.attackSideOffset = 0.0f;
-    weapon.attackVerticalOffset = 0.0f;
     weapon.attackPitchDeg = 0.0f;
     weapon.attackYawDeg = 0.0f;
     weapon.attackRollDeg = 0.0f;
@@ -157,9 +154,6 @@ static void ApplySlashMotion(Weapon &weapon, float t, float windupEnd, float sla
     weapon.swingOffset = forward;
     weapon.horizontalSwingOffset = side;
     weapon.verticalSwingOffset = vertical;
-    weapon.attackForwardOffset = 0.0f;
-    weapon.attackSideOffset = 0.0f;
-    weapon.attackVerticalOffset = 0.0f;
     weapon.attackPitchDeg = pitch;
     weapon.attackYawDeg = yaw;
     weapon.attackRollDeg = roll;
@@ -241,9 +235,6 @@ bool UpdateWeapon(Weapon &weapon, bool isMoving, float dt)
         weapon.swingOffset = Lerp(weapon.swingOffset, 0.0f, dt * returnSpeed);
         weapon.verticalSwingOffset = Lerp(weapon.verticalSwingOffset, 0.0f, dt * returnSpeed);
         weapon.horizontalSwingOffset = Lerp(weapon.horizontalSwingOffset, 0.0f, dt * returnSpeed);
-        weapon.attackForwardOffset = Lerp(weapon.attackForwardOffset, 0.0f, dt * returnSpeed);
-        weapon.attackSideOffset = Lerp(weapon.attackSideOffset, 0.0f, dt * returnSpeed);
-        weapon.attackVerticalOffset = Lerp(weapon.attackVerticalOffset, 0.0f, dt * returnSpeed);
         weapon.attackPitchDeg = Lerp(weapon.attackPitchDeg, 0.0f, dt * returnSpeed);
         weapon.attackYawDeg = Lerp(weapon.attackYawDeg, 0.0f, dt * returnSpeed);
         weapon.attackRollDeg = Lerp(weapon.attackRollDeg, 0.0f, dt * returnSpeed);
@@ -264,9 +255,9 @@ void DrawWeapon(const Weapon &weapon, const Camera3D &camera)
     Vector3 camUp = Vector3CrossProduct(camRight, camForward);
 
     // Composite offset position in view-space
-    float blendedForward = weapon.forwardOffset + weapon.swingOffset + weapon.attackForwardOffset;
-    float blendedSide = weapon.sideOffset + weapon.horizontalSwingOffset + weapon.attackSideOffset + weapon.bobSide;
-    float blendedVertical = weapon.verticalOffset + weapon.verticalSwingOffset + weapon.attackVerticalOffset + weapon.bobVertical;
+    float blendedForward = weapon.forwardOffset + weapon.swingOffset;
+    float blendedSide = weapon.sideOffset + weapon.horizontalSwingOffset + weapon.bobSide;
+    float blendedVertical = weapon.verticalOffset + weapon.verticalSwingOffset + weapon.bobVertical;
 
     Vector3 swordPos = camera.position;
     swordPos = Vector3Add(swordPos, Vector3Scale(camForward, blendedForward));

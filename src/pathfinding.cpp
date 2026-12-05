@@ -1,6 +1,5 @@
 #include "pathfinding.h"
 #include <cmath>
-#include <queue>
 #include <algorithm>
 
 static bool InBounds(const NavGrid &grid, int gx, int gy)
@@ -56,26 +55,29 @@ std::vector<Vector3> FindPath(const NavGrid &grid, Vector3 startPos, Vector3 goa
     if (sx == gx && sy == gy)
         return {};
 
+    // Reuse scratch buffers to avoid repeated heap allocation across path queries
     const int totalTiles = grid.width * grid.height;
-    std::vector<int> parent(totalTiles, -1);
-    std::queue<int> frontier;
+    static std::vector<int> parent;
+    static std::vector<int> frontier;
+    parent.assign(static_cast<size_t>(totalTiles), -1);
+    frontier.clear();
 
     int startIdx = sy * grid.width + sx;
     int goalIdx = gy * grid.width + gx;
 
     parent[startIdx] = startIdx;
-    frontier.push(startIdx);
+    frontier.push_back(startIdx);
 
     // BFS
     const int dx[4] = {1, -1, 0, 0};
     const int dy[4] = {0, 0, 1, -1};
     bool reached = false;
     int visited = 1;
+    size_t head = 0;
 
-    while (!frontier.empty())
+    while (head < frontier.size())
     {
-        int curIdx = frontier.front();
-        frontier.pop();
+        int curIdx = frontier[head++];
 
         if (curIdx == goalIdx)
         {
@@ -100,7 +102,7 @@ std::vector<Vector3> FindPath(const NavGrid &grid, Vector3 startPos, Vector3 goa
             visited++;
             if (visited > maxVisited)
                 return {};
-            frontier.push(nextIdx);
+            frontier.push_back(nextIdx);
         }
     }
     if (!reached)

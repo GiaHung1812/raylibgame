@@ -483,8 +483,9 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &player
 
 void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera, const std::vector<EnemySprite> &sprites)
 {
-    // Sort back-to-front so transparent billboards overlap properly
-    std::vector<size_t> order(enemies.size());
+    // Reuse scratch buffer to avoid per-frame heap allocation
+    static std::vector<size_t> order;
+    order.resize(enemies.size());
     for (size_t i = 0; i < enemies.size(); ++i)
         order[i] = i;
 

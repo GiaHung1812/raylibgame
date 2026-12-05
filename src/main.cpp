@@ -198,9 +198,8 @@ static void DrawHUD(const Player &player, const World &world, bool hitActive)
     DrawText(TextFormat("HP: %.0f / 100", player.health), barX + 10, barY + 3, 18, WHITE);
 
     // Inventory counters above health bar
-    DrawText(TextFormat("Potions [H]: %d  Mana: %d  Keys: %d  Gold: %d",
+    DrawText(TextFormat("Potions [H]: %d  Keys: %d  Gold: %d",
                         GetItemCount(player, ItemType::HealthPotion),
-                        GetItemCount(player, ItemType::ManaPotion),
                         GetItemCount(player, ItemType::Key),
                         GetItemCount(player, ItemType::Gold)),
              barX, barY - 24, 18, DARKGRAY);
@@ -233,7 +232,7 @@ int main()
 {
     // Window initialization
     SetConfigFlags(FLAG_VSYNC_HINT);
-    InitWindow(1280, 720, "My Game");
+    InitWindow(1280, 720, "Ashen Realm");
     SetTargetFPS(100);
 
     World world;

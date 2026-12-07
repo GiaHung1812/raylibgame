@@ -1,6 +1,8 @@
 #include "ui.h"
 #include <raylib.h>
 #include <raymath.h>
+#include <algorithm>
+#include <cmath>
 #include "item.h"
 
 namespace
@@ -53,6 +55,154 @@ void DrawEnemyHealthBars(const Game &game)
             DrawText(tag, static_cast<int>(screenPos.x) - tw / 2, y - 15, 12, GOLD);
         }
     }
+}
+
+void DrawMinimap(const Game &game, int frameX, int frameY, int frameSize)
+{
+    const World &world = GetActiveZone(game).world;
+    const NavGrid &grid = world.navGrid;
+    if (grid.width <= 0 || grid.height <= 0)
+        return;
+
+    const int pad = 6;
+    int availW = frameSize - pad * 2;
+    int availH = frameSize - pad * 2;
+    int cellPx = std::max(3, std::min(availW / grid.width, availH / grid.height));
+
+    int mapW = grid.width * cellPx;
+    int mapH = grid.height * cellPx;
+    int originX = frameX + (frameSize - mapW) / 2;
+    int originY = frameY + (frameSize - mapH) / 2;
+
+    DrawRectangle(frameX, frameY, frameSize, frameSize, Fade(Color{10, 12, 18, 255}, 0.80f));
+    DrawRectangleLines(frameX, frameY, frameSize, frameSize, Color{90, 96, 112, 220});
+
+    // Fog-of-war explored floor & walls
+    for (int y = 0; y < grid.height; ++y)
+    {
+        for (int x = 0; x < grid.width; ++x)
+        {
+            if (!IsTileExplored(world, x, y))
+                continue;
+
+            size_t idx = static_cast<size_t>(y * grid.width + x);
+            bool isWall = (idx < world.wallGrid.size() && world.wallGrid[idx] != 0);
+            Color tileCol = isWall ? Color{116, 122, 138, 255} : Color{36, 40, 50, 230};
+            DrawRectangle(originX + x * cellPx, originY + y * cellPx, cellPx, cellPx, tileCol);
+        }
+    }
+
+    auto worldToMap = [&](Vector3 worldPos) -> Vector2
+    {
+        float halfW = static_cast<float>(grid.width) * 0.5f;
+        float halfH = static_cast<float>(grid.height) * 0.5f;
+        float gx = (worldPos.x / grid.blockSize) + halfW + 0.5f;
+        float gy = (worldPos.z / grid.blockSize) + halfH + 0.5f;
+        return {static_cast<float>(originX) + gx * static_cast<float>(cellPx),
+                static_cast<float>(originY) + gy * static_cast<float>(cellPx)};
+    };
+
+    // Closed locked doors
+    for (const auto &door : world.doors)
+    {
+        if (door.isOpen || !IsTileExplored(world, door.gridX, door.gridY))
+            continue;
+        DrawRectangle(originX + door.gridX * cellPx, originY + door.gridY * cellPx, cellPx, cellPx, GOLD);
+    }
+
+    // Pickups (explored only)
+    for (const auto &pickup : world.pickups)
+    {
+        if (pickup.collected)
+            continue;
+        int gx = 0, gy = 0;
+        WorldToGrid(grid, pickup.position, gx, gy);
+        if (!IsTileExplored(world, gx, gy))
+            continue;
+
+        Vector2 mp = worldToMap(pickup.position);
+        Color col = GOLD;
+        if (pickup.type == ItemType::Key)
+            col = YELLOW;
+        else if (pickup.type == ItemType::HealthPotion)
+            col = MAGENTA;
+        else if (pickup.type == ItemType::Fuel)
+            col = ORANGE;
+        DrawCircleV(mp, 2.0f, col);
+    }
+
+    // Portals (explored only)
+    for (const auto &portal : world.portals)
+    {
+        int gx = 0, gy = 0;
+        WorldToGrid(grid, portal.position, gx, gy);
+        if (!IsTileExplored(world, gx, gy))
+            continue;
+
+        Vector2 mp = worldToMap(portal.position);
+        DrawCircleV(mp, 3.8f, SKYBLUE);
+        DrawCircleV(mp, 1.8f, WHITE);
+    }
+
+    // Braziers (lit braziers shine through fog as orange beacons!)
+    for (const auto &brazier : world.braziers)
+    {
+        int gx = 0, gy = 0;
+        WorldToGrid(grid, brazier.position, gx, gy);
+        if (!brazier.isLit && !IsTileExplored(world, gx, gy))
+            continue;
+
+        Vector2 mp = worldToMap(brazier.position);
+        if (brazier.isLit)
+        {
+            float pulse = 4.2f + 1.0f * sinf(game.elapsedTime * 6.0f + brazier.flickerPhase);
+            DrawCircleV(mp, pulse, Fade(ORANGE, 0.35f));
+            DrawCircleV(mp, 2.6f, YELLOW);
+        }
+        else
+        {
+            DrawCircleV(mp, 2.2f, GRAY);
+        }
+    }
+
+    // Nearby living enemies on explored tiles
+    constexpr float maxEnemyShowSq = 15.0f * 15.0f;
+    for (const auto &enemy : world.enemies)
+    {
+        if (enemy.state == EnemyState::Dead)
+            continue;
+        if (Vector3DistanceSqr(enemy.position, game.player.position) > maxEnemyShowSq)
+            continue;
+        int gx = 0, gy = 0;
+        WorldToGrid(grid, enemy.position, gx, gy);
+        if (!IsTileExplored(world, gx, gy))
+            continue;
+
+        Vector2 mp = worldToMap(enemy.position);
+        DrawCircleV(mp, 2.8f, (enemy.staggerTimer > 0.0f) ? GOLD : RED);
+    }
+
+    // Player directional triangle
+    Vector2 pp = worldToMap(game.player.position);
+    Vector3 fwd = GetCameraForward(game.camera);
+    Vector2 dir = {fwd.x, fwd.z};
+    float len = sqrtf(dir.x * dir.x + dir.y * dir.y);
+    if (len > 0.001f)
+    {
+        dir.x /= len;
+        dir.y /= len;
+    }
+    else
+    {
+        dir = {0.0f, -1.0f};
+    }
+    Vector2 perp = {-dir.y, dir.x};
+
+    Vector2 tip = {pp.x + dir.x * 5.8f, pp.y + dir.y * 5.8f};
+    Vector2 leftPt = {pp.x - dir.x * 3.8f + perp.x * 3.8f, pp.y - dir.y * 3.8f + perp.y * 3.8f};
+    Vector2 rightPt = {pp.x - dir.x * 3.8f - perp.x * 3.8f, pp.y - dir.y * 3.8f - perp.y * 3.8f};
+    DrawTriangle(tip, rightPt, leftPt, WHITE);
+    DrawTriangleLines(tip, rightPt, leftPt, BLACK);
 }
 
 void DrawHUD(const Game &game)
@@ -202,12 +352,18 @@ void DrawHUD(const Game &game)
              (totalBraziers > 0 && litBraziers == totalBraziers) ? GOLD : ORANGE);
     DrawText("[T] +2h   [R] Rain", panelX + 10, 80, 13, GRAY);
 
+    const int mapSize = 192;
+    const int mapX = screenW - mapSize - 10;
+    const int mapY = screenH - mapSize - 10;
+    DrawMinimap(game, mapX, mapY, mapSize);
+
     if (game.playerInFirelight)
     {
         const char *wardText = game.lighting.isNight ? "FIRELIGHT WARD (+25% Night DMG)" : "WARM FIRELIGHT";
         int w = MeasureText(wardText, 16);
-        DrawRectangle(screenW - w - 26, screenH - 38, w + 16, 26, Fade(BLACK, 0.6f));
-        DrawText(wardText, screenW - w - 18, screenH - 33, 16, GOLD);
+        int wardY = mapY - 34;
+        DrawRectangle(screenW - w - 26, wardY, w + 16, 26, Fade(BLACK, 0.6f));
+        DrawText(wardText, screenW - w - 18, wardY + 5, 16, GOLD);
     }
 }
 

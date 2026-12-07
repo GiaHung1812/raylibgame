@@ -134,6 +134,7 @@ void EnterZone(Game &game, int zoneIndex)
     game.player.position = targetPos;
     game.player.velocity = {0.0f, 0.0f, 0.0f};
     InitGameCamera(game.camera, GetPlayerEyePosition(game.player));
+    RevealMinimapAround(zone.world, targetPos, 9.0f);
 }
 
 void ResetGame(Game &game)
@@ -425,6 +426,7 @@ void UpdatePlaying(Game &game, float dt)
             brazier != nullptr && TryLightNearestBrazier(world, game.player, rainingOutdoors))
         {
             PlaySfx3D(game.audio, SfxId::BrazierLight, brazier->position, game.camera.playerCamera, 0.90f);
+            RevealMinimapAround(world, brazier->position, brazier->lightRadius + 2.5f);
         }
         else if (TryOpenNearestDoor(world, game.player))
         {
@@ -439,7 +441,10 @@ void UpdatePlaying(Game &game, float dt)
         }
     }
 
-    game.playerInFirelight = IsPointInBrazierLight(GetActiveZone(game).world, game.player.position);
+    World &currentWorld = GetActiveZone(game).world;
+    game.playerInFirelight = IsPointInBrazierLight(currentWorld, game.player.position);
+    float revealRadius = game.lighting.isNight ? (game.playerInFirelight ? 9.5f : 6.5f) : 10.5f;
+    RevealMinimapAround(currentWorld, game.player.position, revealRadius);
     UpdateInteractHint(game);
 }
 

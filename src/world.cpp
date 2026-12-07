@@ -1,6 +1,7 @@
 #include "world.h"
 #include "player.h"
 #include <raymath.h>
+#include <algorithm>
 #include <cmath>
 
 constexpr float BLOCK_SIZE = 2.0f;
@@ -143,6 +144,8 @@ void ClearWorldData(World &world)
     world.enemies.clear();
     world.pickups.clear();
     world.portals.clear();
+    world.wallGrid.clear();
+    world.explored.clear();
 }
 
 void DrawBrazierPedestal(const Brazier &brazier, const AtmosphereLighting &lighting, bool useShader)
@@ -238,6 +241,9 @@ bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSp
     playerSpawnPos = {0.0f, 0.0f, 0.0f};
 
     InitNavGrid(world.navGrid, mapImage.width, mapImage.height, BLOCK_SIZE);
+    size_t cellCount = static_cast<size_t>(mapImage.width) * static_cast<size_t>(mapImage.height);
+    world.wallGrid.assign(cellCount, 0);
+    world.explored.assign(cellCount, 0);
     for (int y = 0; y < mapImage.height; y++)
     {
         for (int x = 0; x < mapImage.width; x++)
@@ -252,6 +258,7 @@ bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSp
             case MapTileKind::Wall:
                 world.wallObstacles.push_back(CreateWorldAABB(tilePos, {BLOCK_SIZE, WALL_HEIGHT, BLOCK_SIZE}));
                 SetTileWalkable(world.navGrid, x, y, false);
+                world.wallGrid[static_cast<size_t>(y * mapImage.width + x)] = 1;
                 break;
 
             case MapTileKind::PlayerSpawn:
@@ -450,6 +457,45 @@ int CountLitBraziers(const World &world)
             count++;
     }
     return count;
+}
+
+void RevealMinimapAround(World &world, Vector3 pos, float radius)
+{
+    const NavGrid &grid = world.navGrid;
+    if (grid.width <= 0 || grid.height <= 0 || world.explored.size() != static_cast<size_t>(grid.width * grid.height))
+        return;
+
+    int cx = 0;
+    int cy = 0;
+    WorldToGrid(grid, pos, cx, cy);
+    int tileRad = static_cast<int>(ceilf(radius / grid.blockSize));
+    float radSq = radius * radius;
+
+    int minY = std::max(0, cy - tileRad);
+    int maxY = std::min(grid.height - 1, cy + tileRad);
+    int minX = std::max(0, cx - tileRad);
+    int maxX = std::min(grid.width - 1, cx + tileRad);
+
+    for (int y = minY; y <= maxY; ++y)
+    {
+        for (int x = minX; x <= maxX; ++x)
+        {
+            Vector3 cellPos = GridToWorld(grid, x, y);
+            float dx = cellPos.x - pos.x;
+            float dz = cellPos.z - pos.z;
+            if (dx * dx + dz * dz <= radSq)
+                world.explored[static_cast<size_t>(y * grid.width + x)] = 1;
+        }
+    }
+}
+
+bool IsTileExplored(const World &world, int gx, int gy)
+{
+    const NavGrid &grid = world.navGrid;
+    if (gx < 0 || gx >= grid.width || gy < 0 || gy >= grid.height)
+        return false;
+    size_t idx = static_cast<size_t>(gy * grid.width + gx);
+    return idx < world.explored.size() && world.explored[idx] != 0;
 }
 
 const Portal *FindNearestPortal(const World &world, Vector3 pos, float maxDist)

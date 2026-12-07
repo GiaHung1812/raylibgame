@@ -54,6 +54,8 @@ struct World
     std::vector<Portal> portals;
     ZoneTheme theme;
     NavGrid navGrid;
+    std::vector<uint8_t> wallGrid; // 1 = permanent wall tile
+    std::vector<uint8_t> explored; // 1 = revealed on minimap (persistent per zone)
 };
 
 void InitWorld(World &world);
@@ -68,4 +70,6 @@ bool UpdateBraziers(World &world, float rainIntensity, float dt);
 float ComputeFirelightAt(const World &world, Vector3 pos, float timeSec);
 bool IsPointInBrazierLight(const World &world, Vector3 pos);
 int CountLitBraziers(const World &world);
+void RevealMinimapAround(World &world, Vector3 pos, float radius = 9.0f);
+bool IsTileExplored(const World &world, int gx, int gy);
 const Portal *FindNearestPortal(const World &world, Vector3 pos, float maxDist = 1.6f);

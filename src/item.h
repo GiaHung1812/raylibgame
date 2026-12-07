@@ -8,7 +8,8 @@ enum class ItemType
     HealthPotion,
     ManaPotion,
     Gold,
-    Key
+    Key,
+    Fuel
 };
 
 struct Pickup

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include "atmosphere.h"
 #include "collisions.h"
 #include "enemy.h"
 #include "item.h"
@@ -17,6 +18,15 @@ struct Door
     bool isOpen = false;
 };
 
+struct Brazier
+{
+    Vector3 position{};
+    bool isLit = false;
+    float lightRadius = 6.5f;
+    float flickerPhase = 0.0f;
+    float flameStrength = 1.0f; // 1.0 = full flame, shrinks toward 0.0 in outdoor rain
+};
+
 struct ZoneTheme
 {
     const char *name = "Sunken Crypt";
@@ -24,6 +34,7 @@ struct ZoneTheme
     Color floorColor = {45, 48, 56, 255};
     Color wallColor = {90, 95, 105, 255};
     Color wallWireColor = {55, 60, 70, 255};
+    bool isOutdoor = false;
 };
 
 struct Portal
@@ -37,6 +48,7 @@ struct World
     std::vector<AABB> wallObstacles;
     std::vector<AABB> obstacles;
     std::vector<Door> doors;
+    std::vector<Brazier> braziers;
     std::vector<Enemy> enemies;
     std::vector<Pickup> pickups;
     std::vector<Portal> portals;
@@ -45,8 +57,15 @@ struct World
 };
 
 void InitWorld(World &world);
-void DrawWorld(const World &world);
+void DrawWorldLit(const World &world, const AtmosphereLighting &lighting, float timeSec, bool useShader);
+void DrawWorldEmissive(const World &world, const AtmosphereLighting &lighting, float timeSec, bool useShader);
 bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSpawnPos);
 const Door *FindNearestClosedDoor(const World &world, Vector3 pos, float maxDist = 2.6f);
 bool TryOpenNearestDoor(World &world, Player &player, float maxDist = 2.6f);
+const Brazier *FindNearestUnlitBrazier(const World &world, Vector3 pos, float maxDist = 2.6f);
+bool TryLightNearestBrazier(World &world, Player &player, bool isRainingOutdoors = false, float maxDist = 2.6f);
+bool UpdateBraziers(World &world, float rainIntensity, float dt);
+float ComputeFirelightAt(const World &world, Vector3 pos, float timeSec);
+bool IsPointInBrazierLight(const World &world, Vector3 pos);
+int CountLitBraziers(const World &world);
 const Portal *FindNearestPortal(const World &world, Vector3 pos, float maxDist = 1.6f);

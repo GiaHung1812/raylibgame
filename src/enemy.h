@@ -2,6 +2,7 @@
 
 #include <raylib.h>
 #include <vector>
+#include "atmosphere.h"
 #include "collisions.h"
 #include "item.h"
 #include "pathfinding.h"
@@ -73,6 +74,7 @@ struct Enemy
 
     int lastAttackId = -1;
     float hitFlashTimer = 0.0f;
+    float staggerTimer = 0.0f;
     float attackCooldown = 0.0f;
     float deathTimer = 0.0f;
 
@@ -84,6 +86,14 @@ struct Enemy
     bool hasLastKnownPos = false;
 };
 
+struct EnemyUpdateResult
+{
+    bool playerHit = false;
+    bool playerBlocked = false;
+    bool playerParried = false;
+    Vector3 eventPos = {0.0f, 0.0f, 0.0f};
+};
+
 const EnemyDef &GetEnemyDef(EnemyType type);
 EnemySprite LoadEnemySprite(const char *imagePath, float baseFrameHeight, bool removeBlackBg = false);
 void UnloadEnemySprite(EnemySprite &sprite);
@@ -92,6 +102,12 @@ void UnloadAllEnemySprites(std::vector<EnemySprite> &sprites);
 void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type = EnemyType::Skeleton);
 void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy);
 AABB GetEnemyAABB(const Enemy &enemy);
+bool HasLineOfSight(Vector3 from, Vector3 to, const CollisionList &obstacles);
+void StaggerEnemy(Enemy &enemy, float duration, Vector3 attackerPos, float knockbackForce);
 bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 attackerPos, float knockbackForce);
-void UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt, const CollisionList &obstacles, const NavGrid &navGrid);
-void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera, const std::vector<EnemySprite> &sprites);
+EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
+                                const CollisionList &obstacles, const NavGrid &navGrid,
+                                bool isNight = false);
+void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera,
+                 const std::vector<EnemySprite> &sprites, const AtmosphereLighting *lighting = nullptr,
+                 const std::vector<FireLight> *fireLights = nullptr, float fogDensity = 0.0f);

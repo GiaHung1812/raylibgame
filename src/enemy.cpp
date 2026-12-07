@@ -253,6 +253,7 @@ void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type)
 
     enemy.lastAttackId = -1;
     enemy.hitFlashTimer = 0.0f;
+    enemy.staggerTimer = 0.0f;
     enemy.attackCooldown = 0.0f;
     enemy.deathTimer = 0.0f;
 
@@ -282,11 +283,35 @@ AABB GetEnemyAABB(const Enemy &enemy)
         {enemy.position.x + enemy.radius, enemy.position.y + enemy.height, enemy.position.z + enemy.radius}};
 }
 
+void StaggerEnemy(Enemy &enemy, float duration, Vector3 attackerPos, float knockbackForce)
+{
+    if (enemy.state == EnemyState::Dead)
+        return;
+
+    enemy.staggerTimer = fmaxf(enemy.staggerTimer, duration);
+    enemy.attackCooldown = fmaxf(enemy.attackCooldown, duration);
+    SetEnemyState(enemy, EnemyState::Idle);
+
+    Vector3 flatDir = {enemy.position.x - attackerPos.x, 0.0f, enemy.position.z - attackerPos.z};
+    if (Vector3LengthSqr(flatDir) > 0.0001f)
+    {
+        flatDir = Vector3Normalize(flatDir);
+        enemy.velocity = Vector3Scale(flatDir, knockbackForce);
+    }
+}
+
 bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 attackerPos, float knockbackForce)
 {
     // Ignore already dead enemies and prevent multiple hits from the same swing
     if (enemy.state == EnemyState::Dead || enemy.lastAttackId == attackId)
         return false;
+
+    // Bonus riposte damage against staggered enemies
+    if (enemy.staggerTimer > 0.0f)
+    {
+        damage *= 1.5f;
+        enemy.staggerTimer = 0.0f;
+    }
 
     enemy.lastAttackId = attackId;
     enemy.health -= damage;
@@ -353,7 +378,7 @@ static void MoveEnemyWithCollision(Enemy &enemy, Vector3 moveVel, float dt, cons
     TranslateEnemyWithCollision(enemy, Vector3Scale(moveVel, dt), obstacles);
 }
 
-static bool HasLineOfSight(Vector3 from, Vector3 to, const CollisionList &obstacles)
+bool HasLineOfSight(Vector3 from, Vector3 to, const CollisionList &obstacles)
 {
     Vector3 start = {from.x, from.y + 1.0f, from.z};
     Vector3 end = {to.x, to.y + 1.0f, to.z};
@@ -428,20 +453,26 @@ static bool GetChaseTarget(Enemy &enemy, Vector3 playerPos, float dist, float dt
     return true;
 }
 
-void UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
-                   const CollisionList &obstacles, const NavGrid &navGrid)
+EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
+                                const CollisionList &obstacles, const NavGrid &navGrid, bool isNight)
 {
+    EnemyUpdateResult result{};
     const Vector3 playerPos = player.position;
+    const float detectRadius = isNight ? (DETECT_RADIUS + 4.0f) : DETECT_RADIUS;
+    const float speedMult = isNight ? 1.18f : 1.0f;
     for (auto &enemy : enemies)
     {
         const EnemyDef &def = GetEnemyDef(enemy.type);
 
         if (enemy.hitFlashTimer > 0.0f)
             enemy.hitFlashTimer -= dt;
+        if (enemy.staggerTimer > 0.0f)
+            enemy.staggerTimer = fmaxf(0.0f, enemy.staggerTimer - dt);
         if (enemy.attackCooldown > 0.0f)
             enemy.attackCooldown -= dt;
 
-        UpdateEnemyAnimation(enemy, dt);
+        if (enemy.staggerTimer <= 0.0f)
+            UpdateEnemyAnimation(enemy, dt);
 
         // Apply and damp knockback velocity with wall collision
         if (Vector3LengthSqr(enemy.velocity) > 0.001f)
@@ -460,8 +491,8 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
             continue;
         }
 
-        // Brief stagger pause while reeling from hit flash
-        if (enemy.hitFlashTimer > 0.0f)
+        // Brief stagger pause while reeling from hit flash or parry stagger
+        if (enemy.hitFlashTimer > 0.0f || enemy.staggerTimer > 0.0f)
             continue;
 
         Vector3 toPlayer = {playerPos.x - enemy.position.x, 0.0f, playerPos.z - enemy.position.z};
@@ -479,7 +510,7 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
         switch (enemy.state)
         {
         case EnemyState::Idle:
-            if (dist <= DETECT_RADIUS && HasLineOfSight(enemy.position, playerPos, obstacles))
+            if (dist <= detectRadius && HasLineOfSight(enemy.position, playerPos, obstacles))
                 EnterChaseState(enemy, playerPos);
             break;
 
@@ -507,7 +538,7 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
             if (Vector3LengthSqr(moveDir) > 0.001f)
                 moveDir = Vector3Normalize(moveDir);
 
-            MoveEnemyWithCollision(enemy, Vector3Scale(moveDir, enemy.speed), dt, obstacles);
+            MoveEnemyWithCollision(enemy, Vector3Scale(moveDir, enemy.speed * speedMult), dt, obstacles);
             break;
         }
 
@@ -519,8 +550,25 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
             }
             if (enemy.attackCooldown <= 0.0f)
             {
-                DamagePlayer(player, def.attackDamage, enemy.position);
-                enemy.attackCooldown = def.attackCooldown;
+                DamageResult dmgRes = DamagePlayer(player, def.attackDamage, enemy.position);
+                if (dmgRes == DamageResult::Parried)
+                {
+                    StaggerEnemy(enemy, 1.4f, playerPos, 9.5f);
+                    result.playerParried = true;
+                    result.eventPos = enemy.position;
+                }
+                else if (dmgRes == DamageResult::Blocked)
+                {
+                    enemy.attackCooldown = def.attackCooldown;
+                    result.playerBlocked = true;
+                    result.eventPos = enemy.position;
+                }
+                else if (dmgRes == DamageResult::Hit)
+                {
+                    enemy.attackCooldown = def.attackCooldown;
+                    result.playerHit = true;
+                    result.eventPos = enemy.position;
+                }
             }
             break;
 
@@ -535,9 +583,13 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
                        [](const Enemy &e)
                        { return e.state == EnemyState::Dead && e.deathTimer <= 0.0f; }),
         enemies.end());
+
+    return result;
 }
 
-void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera, const std::vector<EnemySprite> &sprites)
+void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera,
+                 const std::vector<EnemySprite> &sprites, const AtmosphereLighting *lighting,
+                 const std::vector<FireLight> *fireLights, float fogDensity)
 {
     // Reuse scratch buffer to avoid per-frame heap allocation
     static std::vector<size_t> order;
@@ -572,11 +624,43 @@ void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera, cons
         float worldWidth = worldHeight * (srcRect.width / srcRect.height);
         Vector3 drawPos = {enemy.position.x, enemy.position.y + worldHeight * 0.5f, enemy.position.z};
 
-        Color tint = WHITE;
+        float fireBoost = 0.0f;
+        if (fireLights != nullptr)
+        {
+            for (const auto &fl : *fireLights)
+            {
+                float dx = fl.position.x - enemy.position.x;
+                float dz = fl.position.z - enemy.position.z;
+                float dSq = dx * dx + dz * dz;
+                float rSq = fl.radius * fl.radius;
+                if (dSq < rSq && fl.radius > 0.001f)
+                {
+                    float atten = 1.0f - sqrtf(dSq) / fl.radius;
+                    fireBoost += atten * atten;
+                }
+            }
+            fireBoost = Clamp(fireBoost, 0.0f, 1.1f);
+        }
+
+        Color tint = lighting ? ApplyAmbientLighting(WHITE, *lighting, fireBoost) : WHITE;
+        if (lighting && fogDensity > 0.001f)
+        {
+            float camDist = Vector3Distance(enemy.position, camera.position);
+            float fogFactor = 1.0f - expf(-(camDist * fogDensity) * (camDist * fogDensity));
+            fogFactor = Clamp(fogFactor * (1.0f - fireBoost * 0.35f), 0.0f, 0.92f);
+            tint.r = static_cast<unsigned char>(Lerp(static_cast<float>(tint.r), static_cast<float>(lighting->skyColor.r), fogFactor));
+            tint.g = static_cast<unsigned char>(Lerp(static_cast<float>(tint.g), static_cast<float>(lighting->skyColor.g), fogFactor));
+            tint.b = static_cast<unsigned char>(Lerp(static_cast<float>(tint.b), static_cast<float>(lighting->skyColor.b), fogFactor));
+        }
+
         if (enemy.state == EnemyState::Dead)
-            tint = Fade(WHITE, Clamp(enemy.deathTimer / 0.6f, 0.0f, 1.0f));
+            tint = Fade(tint, Clamp(enemy.deathTimer / 0.6f, 0.0f, 1.0f));
         else if (enemy.hitFlashTimer > 0.0f)
             tint = RED;
+        else if (enemy.staggerTimer > 0.0f)
+            tint = GOLD;
+        else if (enemy.state == EnemyState::Attack && enemy.attackCooldown > 0.0f && enemy.attackCooldown <= 0.24f)
+            tint = Color{255, 200, 130, 255}; // Attack windup telegraph for readable parry timing
 
         DrawBillboardRec(camera, sprite.texture, srcRect, drawPos, {worldWidth, worldHeight}, tint);
     }

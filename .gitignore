@@ -1,19 +1,14 @@
-# Binaries and executable files
+# Binaries and compiled artifacts
 *.exe
 *.o
 *.obj
+*.d
 *.dsym
 main
 player
 
 # Build directories
-build/
-bin/
-out/
-
-player
-
-# Build directories
+obj/
 build/
 bin/
 out/

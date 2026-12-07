@@ -3,12 +3,16 @@
 #include <raylib.h>
 #include <vector>
 #include "collisions.h"
+#include "item.h"
 #include "pathfinding.h"
+
+struct Player;
 
 enum class EnemyType
 {
-    Skeleton,
-    Goblin
+    Skeleton = 0,
+    Goblin = 1,
+    Count
 };
 
 enum class EnemyState
@@ -17,6 +21,29 @@ enum class EnemyState
     Chase,
     Attack,
     Dead
+};
+
+struct EnemyLootEntry
+{
+    ItemType type = ItemType::Gold;
+    int amount = 0;
+};
+
+struct EnemyDef
+{
+    const char *name = "Enemy";
+    const char *spritePath = "";
+    float frameSize = 200.0f;
+    bool removeBlackBg = false;
+    float radius = 0.4f;
+    float height = 1.75f;
+    float speed = 2.6f;
+    float maxHealth = 100.0f;
+    float attackDamage = 10.0f;
+    float attackRange = 1.4f;
+    float attackCooldown = 1.0f;
+    EnemyLootEntry primaryDrop{ItemType::Gold, 0};
+    EnemyLootEntry secondaryDrop{ItemType::Gold, 0};
 };
 
 struct EnemySprite
@@ -57,10 +84,14 @@ struct Enemy
     bool hasLastKnownPos = false;
 };
 
+const EnemyDef &GetEnemyDef(EnemyType type);
 EnemySprite LoadEnemySprite(const char *imagePath, float baseFrameHeight, bool removeBlackBg = false);
 void UnloadEnemySprite(EnemySprite &sprite);
+std::vector<EnemySprite> LoadAllEnemySprites();
+void UnloadAllEnemySprites(std::vector<EnemySprite> &sprites);
 void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type = EnemyType::Skeleton);
+void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy);
 AABB GetEnemyAABB(const Enemy &enemy);
 bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 attackerPos, float knockbackForce);
-void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &playerHealth, float dt, const CollisionList &obstacles, const NavGrid &navGrid);
+void UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt, const CollisionList &obstacles, const NavGrid &navGrid);
 void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera, const std::vector<EnemySprite> &sprites);

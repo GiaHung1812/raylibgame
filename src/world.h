@@ -19,7 +19,7 @@ struct Door
 
 struct ZoneTheme
 {
-    const char *name = "Ashen Dungeon";
+    const char *name = "Sunken Crypt";
     Color skyColor = {20, 24, 34, 255};
     Color floorColor = {45, 48, 56, 255};
     Color wallColor = {90, 95, 105, 255};

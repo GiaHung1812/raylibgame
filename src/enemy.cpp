@@ -1,19 +1,39 @@
 #include "enemy.h"
+#include "player.h"
 #include <raymath.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <queue>
 
 constexpr float DETECT_RADIUS = 10.0f;
 constexpr float LOSE_RADIUS = 14.0f;
-constexpr float ATTACK_RANGE = 1.4f;
 constexpr float ATTACK_WINDUP = 0.35f;
-constexpr float ATTACK_COOLDOWN = 1.0f;
 constexpr float MIN_PLAYER_SEPARATION = 0.9f;
 constexpr float REPATH_INTERVAL = 0.35f;
 constexpr float FORGET_TIME = 5.0f;
-constexpr float ENEMY_DAMAGE = 10.0f;
+
+static constexpr size_t ENEMY_TYPE_COUNT = static_cast<size_t>(EnemyType::Count);
+
+static const std::array<EnemyDef, ENEMY_TYPE_COUNT> ENEMY_DEFS = {{
+    // EnemyType::Skeleton
+    {"Skeleton", "assets/sprites/skeletonSheet.png", 200.0f, false,
+     0.4f, 1.75f, 2.6f, 100.0f, 12.0f, 1.4f, 1.0f,
+     {ItemType::Key, 1}, {ItemType::Gold, 10}},
+    // EnemyType::Goblin
+    {"Goblin", "assets/sprites/goblinSheet.png", 409.6f, true,
+     0.4f, 1.75f, 3.4f, 80.0f, 8.0f, 1.35f, 0.85f,
+     {ItemType::HealthPotion, 1}, {ItemType::Gold, 5}},
+}};
+
+const EnemyDef &GetEnemyDef(EnemyType type)
+{
+    size_t idx = static_cast<size_t>(type);
+    if (idx >= ENEMY_TYPE_COUNT)
+        idx = 0;
+    return ENEMY_DEFS[idx];
+}
 
 struct EnemyAnimClip
 {
@@ -33,24 +53,28 @@ static std::vector<Rectangle> MakeGridRowFrames(float cellW, float cellH, int ro
 
 static const EnemyAnimClip &GetAnimClip(EnemyType type, EnemyState state)
 {
-    static const EnemyAnimClip skeletonClips[4] = {
-        {MakeGridRowFrames(200.0f, 200.0f, 0, 1), 0.20f, true},  // Idle
-        {MakeGridRowFrames(200.0f, 200.0f, 1, 4), 0.14f, true},  // Chase
-        {MakeGridRowFrames(200.0f, 200.0f, 2, 5), 0.12f, true},  // Attack
-        {MakeGridRowFrames(200.0f, 200.0f, 4, 4), 0.16f, false}, // Dead
-    };
+    using StateClips = std::array<EnemyAnimClip, 4>;
+    static const std::array<StateClips, ENEMY_TYPE_COUNT> clips = []()
+    {
+        std::array<StateClips, ENEMY_TYPE_COUNT> table{};
+        for (size_t i = 0; i < ENEMY_TYPE_COUNT; ++i)
+        {
+            float cell = ENEMY_DEFS[i].frameSize;
+            table[i] = {{
+                {MakeGridRowFrames(cell, cell, 0, 1), 0.20f, true},  // Idle
+                {MakeGridRowFrames(cell, cell, 1, 4), 0.14f, true},  // Chase
+                {MakeGridRowFrames(cell, cell, 2, 5), 0.12f, true},  // Attack
+                {MakeGridRowFrames(cell, cell, 4, 4), 0.16f, false}, // Dead
+            }};
+        }
+        return table;
+    }();
 
-    static const EnemyAnimClip goblinClips[4] = {
-        {MakeGridRowFrames(409.6f, 409.6f, 0, 1), 0.20f, true},  // Idle
-        {MakeGridRowFrames(409.6f, 409.6f, 1, 4), 0.14f, true},  // Chase
-        {MakeGridRowFrames(409.6f, 409.6f, 2, 5), 0.12f, true},  // Attack
-        {MakeGridRowFrames(409.6f, 409.6f, 4, 4), 0.16f, false}, // Dead
-    };
-
+    size_t typeIdx = static_cast<size_t>(type);
+    if (typeIdx >= ENEMY_TYPE_COUNT)
+        typeIdx = 0;
     size_t stateIdx = static_cast<size_t>(state);
-    if (type == EnemyType::Goblin)
-        return goblinClips[stateIdx];
-    return skeletonClips[stateIdx];
+    return clips[typeIdx][stateIdx];
 }
 
 static void ApplyStateAnimation(Enemy &enemy, EnemyState nextState)
@@ -197,15 +221,32 @@ void UnloadEnemySprite(EnemySprite &sprite)
     }
 }
 
+std::vector<EnemySprite> LoadAllEnemySprites()
+{
+    std::vector<EnemySprite> sprites;
+    sprites.reserve(ENEMY_TYPE_COUNT);
+    for (const auto &def : ENEMY_DEFS)
+        sprites.push_back(LoadEnemySprite(def.spritePath, def.frameSize, def.removeBlackBg));
+    return sprites;
+}
+
+void UnloadAllEnemySprites(std::vector<EnemySprite> &sprites)
+{
+    for (auto &sprite : sprites)
+        UnloadEnemySprite(sprite);
+    sprites.clear();
+}
+
 void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type)
 {
+    const EnemyDef &def = GetEnemyDef(type);
     enemy.type = type;
     enemy.position = startPos;
     enemy.velocity = {0.0f, 0.0f, 0.0f};
-    enemy.radius = 0.4f;
-    enemy.height = 1.75f;
-    enemy.speed = (type == EnemyType::Goblin) ? 3.4f : 2.6f;
-    enemy.maxHealth = (type == EnemyType::Goblin) ? 80.0f : 100.0f;
+    enemy.radius = def.radius;
+    enemy.height = def.height;
+    enemy.speed = def.speed;
+    enemy.maxHealth = def.maxHealth;
     enemy.health = enemy.maxHealth;
 
     ApplyStateAnimation(enemy, EnemyState::Idle);
@@ -220,6 +261,18 @@ void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type)
     enemy.repathTimer = 0.0f;
     enemy.forgetTimer = 0.0f;
     enemy.hasLastKnownPos = false;
+}
+
+void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy)
+{
+    const EnemyDef &def = GetEnemyDef(enemy.type);
+    Vector3 primaryPos = {enemy.position.x, 0.0f, enemy.position.z};
+    Vector3 secondaryPos = {enemy.position.x + 0.3f, 0.0f, enemy.position.z};
+
+    if (def.primaryDrop.amount > 0)
+        SpawnPickup(pickups, def.primaryDrop.type, primaryPos, def.primaryDrop.amount);
+    if (def.secondaryDrop.amount > 0)
+        SpawnPickup(pickups, def.secondaryDrop.type, secondaryPos, def.secondaryDrop.amount);
 }
 
 AABB GetEnemyAABB(const Enemy &enemy)
@@ -375,11 +428,14 @@ static bool GetChaseTarget(Enemy &enemy, Vector3 playerPos, float dist, float dt
     return true;
 }
 
-void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &playerHealth, float dt,
+void UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
                    const CollisionList &obstacles, const NavGrid &navGrid)
 {
+    const Vector3 playerPos = player.position;
     for (auto &enemy : enemies)
     {
+        const EnemyDef &def = GetEnemyDef(enemy.type);
+
         if (enemy.hitFlashTimer > 0.0f)
             enemy.hitFlashTimer -= dt;
         if (enemy.attackCooldown > 0.0f)
@@ -429,7 +485,7 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &player
 
         case EnemyState::Chase:
         {
-            if (dist <= ATTACK_RANGE && HasLineOfSight(enemy.position, playerPos, obstacles))
+            if (dist <= def.attackRange && HasLineOfSight(enemy.position, playerPos, obstacles))
             {
                 SetEnemyState(enemy, EnemyState::Attack);
                 break;
@@ -456,15 +512,15 @@ void UpdateEnemies(std::vector<Enemy> &enemies, Vector3 playerPos, float &player
         }
 
         case EnemyState::Attack:
-            if (dist > ATTACK_RANGE + 0.4f || !HasLineOfSight(enemy.position, playerPos, obstacles))
+            if (dist > def.attackRange + 0.4f || !HasLineOfSight(enemy.position, playerPos, obstacles))
             {
                 EnterChaseState(enemy, playerPos);
                 break;
             }
             if (enemy.attackCooldown <= 0.0f)
             {
-                playerHealth = fmaxf(0.0f, playerHealth - ENEMY_DAMAGE);
-                enemy.attackCooldown = ATTACK_COOLDOWN;
+                DamagePlayer(player, def.attackDamage, enemy.position);
+                enemy.attackCooldown = def.attackCooldown;
             }
             break;
 

@@ -12,17 +12,21 @@ void InitPlayer(Player &player, Vector3 startPos)
     player.position = startPos;
     player.velocity = {0.0f, 0.0f, 0.0f};
     player.moveSpeed = 5.0f;
-    player.health = 100.0f;
+    player.maxHealth = 100.0f;
+    player.health = player.maxHealth;
     player.eyeHeight = 1.6f;
     player.colliderSize = {0.5f, 1.8f, 0.5f};
     player.isGrounded = false;
     player.bobTimer = 0.0f;
     player.bobOffset = 0.0f;
+    player.damageFlashTimer = 0.0f;
     player.inventory.clear();
 }
 
 void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, float deltaTime, const std::vector<AABB> &obstacles)
 {
+    if (player.damageFlashTimer > 0.0f)
+        player.damageFlashTimer = fmaxf(0.0f, player.damageFlashTimer - deltaTime);
     // Normalize horizontal input to avoid faster diagonal speed
     if (Vector3Length(moveDirection) > 0.0f)
     {
@@ -97,6 +101,26 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, float
 
     // Smoothly interpolate bobbing offset back to rest position
     player.bobOffset += (targetBob - player.bobOffset) * 10.0f * deltaTime;
+}
+
+bool DamagePlayer(Player &player, float damage, Vector3 sourcePos)
+{
+    (void)sourcePos;
+    if (damage <= 0.0f || player.health <= 0.0f)
+        return false;
+
+    player.health = fmaxf(0.0f, player.health - damage);
+    player.damageFlashTimer = 0.25f;
+    return true;
+}
+
+bool HealPlayer(Player &player, float amount)
+{
+    if (amount <= 0.0f || player.health <= 0.0f || player.health >= player.maxHealth)
+        return false;
+
+    player.health = fminf(player.maxHealth, player.health + amount);
+    return true;
 }
 
 Vector3 GetPlayerEyePosition(const Player &player)

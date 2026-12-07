@@ -1,0 +1,63 @@
+#pragma once
+
+#include <raylib.h>
+#include <vector>
+#include "camera.h"
+#include "enemy.h"
+#include "player.h"
+#include "weapon.h"
+#include "world.h"
+
+enum class GameState
+{
+    Title,
+    Playing,
+    DeadScene
+};
+
+enum class InteractHint
+{
+    None,
+    DoorNeedKey,
+    DoorCanOpen,
+    Portal
+};
+
+struct ZoneConfig
+{
+    const char *mapPath = "";
+    ZoneTheme theme{};
+    int nextZone = 0;
+};
+
+struct ZoneState
+{
+    World world{};
+    Vector3 spawnPos = {0.0f, 0.0f, 0.0f};
+    bool initialized = false;
+    bool cleared = false;
+};
+
+struct Game
+{
+    std::vector<ZoneState> zones;
+    int currentZone = 0;
+    Player player{};
+    GameCamera camera{};
+    Weapon weapon{};
+    std::vector<EnemySprite> enemySprites;
+
+    GameState state = GameState::Title;
+    InteractHint interactHint = InteractHint::None;
+    Vector3 lastHitPoint = {0.0f, 0.0f, 0.0f};
+    float hitIndicatorTimer = 0.0f;
+    float hitStopTimer = 0.0f;
+    float deadTimer = 0.0f;
+};
+
+void InitGame(Game &game);
+void UnloadGame(Game &game);
+void UpdateGame(Game &game, float dt);
+void DrawGame3D(const Game &game);
+ZoneState &GetActiveZone(Game &game);
+const ZoneState &GetActiveZone(const Game &game);

@@ -20,7 +20,7 @@ int main()
         UpdateGame(game, dt);
 
         BeginDrawing();
-        ClearBackground(GetActiveZone(game).world.theme.skyColor);
+        ClearBackground(game.lighting.skyColor);
         DrawGame3D(game);
         DrawGameUI(game);
         EndDrawing();

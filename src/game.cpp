@@ -6,12 +6,82 @@
 
 namespace
 {
+constexpr float PARRY_WINDOW_SEC = 0.24f;
+constexpr float RIPOSTE_WINDOW_SEC = 0.90f;
+
+float RandSpark(float minVal, float maxVal)
+{
+    float u = static_cast<float>(GetRandomValue(0, 10000)) / 10000.0f;
+    return minVal + (maxVal - minVal) * u;
+}
+
+void SpawnSteelSparks(Game &game, bool isParry)
+{
+    const Camera3D &cam = game.camera.playerCamera;
+    Vector3 camForward = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+    Vector3 camRight = Vector3Normalize(Vector3CrossProduct(camForward, {0.0f, 1.0f, 0.0f}));
+    Vector3 camUp = Vector3CrossProduct(camRight, camForward);
+
+    // Origin right where the enemy strike meets the raised guard blade
+    Vector3 origin = Vector3Add(cam.position, Vector3Scale(camForward, 0.80f));
+    origin = Vector3Add(origin, Vector3Scale(camRight, -0.04f));
+    origin = Vector3Add(origin, Vector3Scale(camUp, -0.04f));
+
+    int count = isParry ? 20 : 8;
+    for (int i = 0; i < count; ++i)
+    {
+        CombatSpark sp;
+        sp.position = origin;
+        float speed = isParry ? RandSpark(2.4f, 6.2f) : RandSpark(1.4f, 3.6f);
+        Vector3 dir = Vector3Add(Vector3Scale(camRight, RandSpark(-1.0f, 1.0f)),
+                                 Vector3Scale(camUp, RandSpark(-0.4f, 1.0f)));
+        dir = Vector3Add(dir, Vector3Scale(camForward, RandSpark(0.2f, 0.9f)));
+        if (Vector3LengthSqr(dir) > 0.0001f)
+            dir = Vector3Normalize(dir);
+
+        sp.velocity = Vector3Scale(dir, speed);
+        sp.maxLife = isParry ? RandSpark(0.20f, 0.36f) : RandSpark(0.14f, 0.24f);
+        sp.life = sp.maxLife;
+        sp.color = (i % 3 == 0) ? WHITE : (isParry ? GOLD : ORANGE);
+        game.sparks.push_back(sp);
+    }
+}
+
+void UpdateSparks(std::vector<CombatSpark> &sparks, float dt)
+{
+    for (auto &sp : sparks)
+    {
+        sp.life -= dt;
+        sp.velocity.y -= 11.0f * dt;
+        sp.position = Vector3Add(sp.position, Vector3Scale(sp.velocity, dt));
+    }
+
+    size_t write = 0;
+    for (size_t i = 0; i < sparks.size(); ++i)
+    {
+        if (sparks[i].life > 0.0f)
+            sparks[write++] = sparks[i];
+    }
+    sparks.resize(write);
+}
+
+void DrawSparks3D(const std::vector<CombatSpark> &sparks)
+{
+    for (const auto &sp : sparks)
+    {
+        float alpha = Clamp(sp.life / sp.maxLife, 0.0f, 1.0f);
+        Vector3 tail = Vector3Subtract(sp.position, Vector3Scale(sp.velocity, 0.025f));
+        DrawLine3D(sp.position, tail, Fade(sp.color, alpha));
+        DrawCube(sp.position, 0.022f, 0.022f, 0.022f, Fade(sp.color, alpha));
+    }
+}
+
 constexpr std::array<ZoneConfig, 2> ZONES = {{
     {"assets/dungeon_map.png",
-     {"Sunken Crypt", {20, 24, 34, 255}, {45, 48, 56, 255}, {90, 95, 105, 255}, {55, 60, 70, 255}},
+     {"Sunken Crypt", {20, 24, 34, 255}, {45, 48, 56, 255}, {90, 95, 105, 255}, {55, 60, 70, 255}, false},
      1},
     {"assets/woods_map.png",
-     {"Mire Woods", {95, 130, 118, 255}, {58, 92, 52, 255}, {88, 62, 42, 255}, {52, 36, 24, 255}},
+     {"Mire Woods", {95, 130, 118, 255}, {58, 92, 52, 255}, {88, 62, 42, 255}, {52, 36, 24, 255}, true},
      0},
 }};
 
@@ -70,12 +140,21 @@ void ResetGame(Game &game)
 {
     game.zones.assign(ZONES.size(), ZoneState{});
     InitPlayer(game.player, {0.0f, 0.0f, 0.0f});
+    game.player.inventory[ItemType::Fuel] = 1; // Starter fuel for first brazier
     ResetWeapon(game.weapon);
+    InitAtmosphere(game.clock, game.weather);
     game.interactHint = InteractHint::None;
     game.hitIndicatorTimer = 0.0f;
     game.hitStopTimer = 0.0f;
+    game.riposteWindowTimer = 0.0f;
     game.deadTimer = 0.0f;
+    game.footstepTimer = 0.0f;
+    game.elapsedTime = 0.0f;
+    game.playerInFirelight = false;
+    game.sparks.clear();
     EnterZone(game, 0);
+    const ZoneTheme &theme = GetActiveZone(game).world.theme;
+    game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, theme.skyColor, theme.isOutdoor);
 }
 
 void RespawnInCurrentZone(Game &game)
@@ -87,14 +166,22 @@ void RespawnInCurrentZone(Game &game)
     game.player.velocity = {0.0f, 0.0f, 0.0f};
     game.player.health = game.player.maxHealth;
     game.player.isGrounded = false;
+    game.player.isSprinting = false;
+    game.player.isBlocking = false;
+    game.player.parryTimer = 0.0f;
     game.player.bobTimer = 0.0f;
     game.player.bobOffset = 0.0f;
     game.player.damageFlashTimer = 0.0f;
+    game.player.blockFlashTimer = 0.0f;
+    game.player.parryFlashTimer = 0.0f;
 
     ResetWeapon(game.weapon);
     InitGameCamera(game.camera, GetPlayerEyePosition(game.player));
     game.hitIndicatorTimer = 0.0f;
     game.hitStopTimer = 0.0f;
+    game.riposteWindowTimer = 0.0f;
+    game.footstepTimer = 0.0f;
+    game.sparks.clear();
     game.interactHint = InteractHint::None;
 }
 
@@ -103,7 +190,7 @@ void HandleMeleeAttack(Game &game)
     World &world = GetActiveZone(game).world;
     Vector3 rayDir = Vector3Normalize(Vector3Subtract(game.camera.playerCamera.target, game.camera.playerCamera.position));
     Ray attackRay = {game.camera.playerCamera.position, rayDir};
-    const float meleeRange = 2.5f;
+    const float meleeRange = GetWeaponRange(game.weapon);
 
     // Clamp melee reach against closest wall so swings cannot hit through walls
     RayCollision wallHit = RaycastWorld(attackRay, meleeRange, world.obstacles);
@@ -127,13 +214,18 @@ void HandleMeleeAttack(Game &game)
         }
     }
 
-    float knockbackForce = (game.weapon.currentAttack == SwordAttackType::HeavySlash) ? 10.0f : 6.0f;
-    if (closestEnemy && DamageEnemy(*closestEnemy, GetWeaponDamage(game.weapon), game.weapon.attackId,
+    float damage = GetWeaponDamage(game.weapon);
+    if (closestEnemy && game.lighting.isNight && IsPointInBrazierLight(world, closestEnemy->position))
+        damage *= 1.25f; // Night enemies take bonus damage inside lit brazier light
+
+    float knockbackForce = GetWeaponKnockback(game.weapon);
+    if (closestEnemy && DamageEnemy(*closestEnemy, damage, game.weapon.attackId,
                                     game.player.position, knockbackForce))
     {
         game.lastHitPoint = closestEnemyHit.point;
         game.hitIndicatorTimer = 0.4f;
-        game.hitStopTimer = (game.weapon.currentAttack == SwordAttackType::HeavySlash) ? 0.055f : 0.035f;
+        game.hitStopTimer = (game.weapon.currentAttack == SwordAttackType::Thrust) ? 0.06f : 0.035f;
+        PlaySfx3D(game.audio, SfxId::HitFlesh, closestEnemyHit.point, game.camera.playerCamera, 0.85f);
 
         if (closestEnemy->state == EnemyState::Dead)
             DropEnemyLoot(world.pickups, *closestEnemy);
@@ -142,13 +234,25 @@ void HandleMeleeAttack(Game &game)
     {
         game.lastHitPoint = wallHit.point;
         game.hitIndicatorTimer = 0.4f;
+        PlaySfx3D(game.audio, SfxId::HitWall, wallHit.point, game.camera.playerCamera, 0.65f);
     }
 }
 
 void UpdateInteractHint(Game &game)
 {
     const World &world = GetActiveZone(game).world;
-    if (FindNearestClosedDoor(world, game.player.position) != nullptr)
+    bool rainingOutdoors = world.theme.isOutdoor && (game.weather.type == WeatherType::Rain || game.weather.intensity > 0.35f);
+
+    if (FindNearestUnlitBrazier(world, game.player.position) != nullptr)
+    {
+        if (rainingOutdoors)
+            game.interactHint = InteractHint::BrazierRainBlocked;
+        else
+            game.interactHint = (GetItemCount(game.player, ItemType::Fuel) > 0)
+                                    ? InteractHint::BrazierCanLight
+                                    : InteractHint::BrazierNeedFuel;
+    }
+    else if (FindNearestClosedDoor(world, game.player.position) != nullptr)
     {
         game.interactHint = (GetItemCount(game.player, ItemType::Key) > 0)
                                 ? InteractHint::DoorCanOpen
@@ -168,12 +272,43 @@ void UpdatePlaying(Game &game, float dt)
 {
     ZoneState &zone = GetActiveZone(game);
     World &world = zone.world;
-    UpdateGameCamera(game.camera, GetPlayerEyePosition(game.player));
+    UpdateGameCamera(game.camera, GetPlayerEyePosition(game.player), dt);
+    UpdateSparks(game.sparks, dt);
+
+    if (game.riposteWindowTimer > 0.0f)
+        game.riposteWindowTimer = fmaxf(0.0f, game.riposteWindowTimer - dt);
 
     if (game.hitStopTimer > 0.0f)
     {
         game.hitStopTimer -= dt;
         return;
+    }
+
+    // Immediate Riposte thrust on LMB right after a successful Parry (even while holding RMB)
+    bool triggeredRiposte = false;
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && game.riposteWindowTimer > 0.0f)
+    {
+        game.riposteWindowTimer = 0.0f;
+        game.player.isBlocking = false;
+        game.player.parryTimer = 0.0f;
+        if (StartWeaponRiposte(game.weapon))
+        {
+            triggeredRiposte = true;
+            PlaySfx(game.audio, SfxId::SwingThrust, 0.85f);
+        }
+    }
+
+    // Block / Parry guard handling (RMB hold; initial press opens perfect parry window)
+    if (!triggeredRiposte)
+    {
+        bool wantBlock = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
+        bool wasBlocking = game.player.isBlocking;
+        SetWeaponBlocking(game.weapon, wantBlock);
+        game.player.isBlocking = (game.weapon.state == WeaponState::Blocking);
+        if (!wasBlocking && game.player.isBlocking)
+            game.player.parryTimer = PARRY_WINDOW_SEC;
+        else if (!game.player.isBlocking)
+            game.player.parryTimer = 0.0f;
     }
 
     Vector3 moveDir = {0.0f, 0.0f, 0.0f};
@@ -190,38 +325,121 @@ void UpdatePlaying(Game &game, float dt)
         moveDir = Vector3Subtract(moveDir, right);
 
     bool jumpPressed = IsKeyPressed(KEY_SPACE);
-    UpdatePlayer(game.player, moveDir, jumpPressed, dt, world.obstacles);
+    bool sprintHeld = IsKeyDown(KEY_LEFT_SHIFT);
+    UpdatePlayer(game.player, moveDir, jumpPressed, sprintHeld, dt, world.obstacles);
 
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-        StartWeaponSwing(game.weapon);
+    if (!triggeredRiposte && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !game.player.isBlocking)
+    {
+        if (StartWeaponSwing(game.weapon))
+        {
+            SfxId swingSfx = (game.weapon.currentAttack == SwordAttackType::Thrust)
+                                 ? SfxId::SwingThrust
+                                 : SfxId::SwingLight;
+            PlaySfx(game.audio, swingSfx, 0.72f);
+        }
+    }
 
     bool isMoving = game.player.isGrounded &&
                     (game.player.velocity.x * game.player.velocity.x +
                          game.player.velocity.z * game.player.velocity.z >
                      0.01f);
-    if (UpdateWeapon(game.weapon, isMoving, dt))
+
+    if (isMoving)
+    {
+        game.footstepTimer -= dt;
+        if (game.footstepTimer <= 0.0f)
+        {
+            PlaySfx(game.audio, SfxId::Footstep, 0.32f, 0.12f);
+            game.footstepTimer = game.player.isSprinting ? 0.34f : 0.46f;
+        }
+    }
+    else
+    {
+        game.footstepTimer = 0.12f;
+    }
+
+    if (IsKeyPressed(KEY_T))
+        AdvanceWorldClock(game.clock, 2.0f);
+    if (IsKeyPressed(KEY_R))
+        ToggleWeather(game.weather);
+
+    UpdateAtmosphere(game.clock, game.weather, game.player.position, world.theme.isOutdoor, dt);
+    game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, world.theme.skyColor, world.theme.isOutdoor);
+
+    // Update braziers across all initialized zones so outdoor rain extinguishes open fires consistently
+    for (auto &z : game.zones)
+    {
+        if (z.initialized)
+            UpdateBraziers(z.world, game.weather.intensity, dt);
+    }
+
+    if (UpdateWeapon(game.weapon, isMoving, game.player.isSprinting, dt))
         HandleMeleeAttack(game);
 
-    UpdateEnemies(world.enemies, game.player, dt, world.obstacles, world.navGrid);
+    EnemyUpdateResult enemyEvents = UpdateEnemies(world.enemies, game.player, dt,
+                                                  world.obstacles, world.navGrid, game.lighting.isNight);
+    if (enemyEvents.playerParried)
+    {
+        TriggerWeaponBlockRecoil(game.weapon, true);
+        AddCameraKick(game.camera, 2.2f, -3.4f);
+        SpawnSteelSparks(game, true);
+        game.hitStopTimer = 0.075f;
+        game.riposteWindowTimer = RIPOSTE_WINDOW_SEC;
+        PlaySfx3D(game.audio, SfxId::Parry, enemyEvents.eventPos, game.camera.playerCamera, 0.95f);
+    }
+    else if (enemyEvents.playerBlocked)
+    {
+        TriggerWeaponBlockRecoil(game.weapon, false);
+        AddCameraKick(game.camera, -1.4f, 1.8f);
+        SpawnSteelSparks(game, false);
+        PlaySfx3D(game.audio, SfxId::Block, enemyEvents.eventPos, game.camera.playerCamera, 0.85f);
+    }
+    else if (enemyEvents.playerHit)
+    {
+        float sideRoll = (GetRandomValue(0, 1) == 0) ? -2.4f : 2.4f;
+        AddCameraKick(game.camera, -2.0f, sideRoll);
+        PlaySfx(game.audio, SfxId::PlayerHurt, 0.82f);
+    }
+
     if (world.enemies.empty())
         zone.cleared = true;
+
+    size_t prevPickups = world.pickups.size();
     UpdatePickups(world.pickups, game.player, dt);
+    if (world.pickups.size() < prevPickups)
+        PlaySfx(game.audio, SfxId::Pickup, 0.60f);
 
     if (IsKeyPressed(KEY_H) && GetItemCount(game.player, ItemType::HealthPotion) > 0)
     {
         if (HealPlayer(game.player, 35.0f))
+        {
             game.player.inventory[ItemType::HealthPotion] -= 1;
+            PlaySfx(game.audio, SfxId::Pickup, 0.55f);
+        }
     }
 
     if (IsKeyPressed(KEY_E))
     {
-        if (!TryOpenNearestDoor(world, game.player))
+        bool rainingOutdoors = world.theme.isOutdoor && (game.weather.type == WeatherType::Rain || game.weather.intensity > 0.35f);
+        if (const Brazier *brazier = FindNearestUnlitBrazier(world, game.player.position);
+            brazier != nullptr && TryLightNearestBrazier(world, game.player, rainingOutdoors))
         {
-            if (const Portal *portal = FindNearestPortal(world, game.player.position))
-                EnterZone(game, portal->targetZone);
+            PlaySfx3D(game.audio, SfxId::BrazierLight, brazier->position, game.camera.playerCamera, 0.90f);
+        }
+        else if (TryOpenNearestDoor(world, game.player))
+        {
+            PlaySfx(game.audio, SfxId::DoorOpen, 0.80f);
+        }
+        else if (const Portal *portal = FindNearestPortal(world, game.player.position))
+        {
+            PlaySfx(game.audio, SfxId::DoorOpen, 0.65f);
+            EnterZone(game, portal->targetZone);
+            const ZoneTheme &newTheme = GetActiveZone(game).world.theme;
+            game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, newTheme.skyColor, newTheme.isOutdoor);
         }
     }
 
+    game.playerInFirelight = IsPointInBrazierLight(GetActiveZone(game).world, game.player.position);
     UpdateInteractHint(game);
 }
 
@@ -253,7 +471,10 @@ void UpdateDeadScene(Game &game, float dt)
 
 void InitGame(Game &game)
 {
+    InitAudioSystem(game.audio);
+    InitLightingSystem(game.lightingSys);
     InitWeapon(game.weapon);
+    ApplyLightingShaderToModel(game.lightingSys, game.weapon.model);
     game.enemySprites = LoadAllEnemySprites();
     game.state = GameState::Title;
     ResetGame(game);
@@ -263,13 +484,20 @@ void UnloadGame(Game &game)
 {
     UnloadAllEnemySprites(game.enemySprites);
     UnloadWeapon(game.weapon);
+    UnloadLightingSystem(game.lightingSys);
+    UnloadAudioSystem(game.audio);
 }
 
 void UpdateGame(Game &game, float dt)
 {
+    game.elapsedTime += dt;
+
     switch (game.state)
     {
     case GameState::Title:
+    {
+        const ZoneTheme &theme = GetActiveZone(game).world.theme;
+        game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, theme.skyColor, theme.isOutdoor);
         if (IsKeyPressed(KEY_ENTER) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         {
             DisableCursor();
@@ -277,6 +505,7 @@ void UpdateGame(Game &game, float dt)
             game.state = GameState::Playing;
         }
         break;
+    }
 
     case GameState::Playing:
         UpdatePlaying(game, dt);
@@ -299,13 +528,51 @@ void UpdateGame(Game &game, float dt)
 void DrawGame3D(const Game &game)
 {
     const World &activeWorld = GetActiveZone(game).world;
+    UpdateLightingUniforms(game.lightingSys, game.clock, game.weather, game.lighting,
+                           game.camera.playerCamera, activeWorld, game.elapsedTime);
+
+    static std::vector<FireLight> activeFireLights;
+    activeFireLights.clear();
+    for (const auto &brazier : activeWorld.braziers)
+    {
+        if (brazier.isLit)
+            activeFireLights.push_back({brazier.position, brazier.lightRadius * 1.45f});
+    }
+
+    float enemyFogDensity = activeWorld.theme.isOutdoor
+                                ? (game.lighting.isNight ? 0.052f : 0.018f) + game.weather.intensity * 0.032f
+                                : (game.lighting.isNight ? 0.062f : 0.040f);
 
     BeginMode3D(game.camera.playerCamera);
-    DrawWorld(activeWorld);
-    DrawPickups(activeWorld.pickups);
-    DrawEnemies(activeWorld.enemies, game.camera.playerCamera, game.enemySprites);
+    if (game.lightingSys.ready)
+    {
+        SetLightingModelIdentity(game.lightingSys);
+        SetLightingSurfaceDetail(game.lightingSys, 1.0f);
+        BeginShaderMode(game.lightingSys.shader);
+        DrawWorldLit(activeWorld, game.lighting, game.elapsedTime, true);
+        EndShaderMode();
+
+        SetLightingModelIdentity(game.lightingSys);
+        SetLightingSurfaceDetail(game.lightingSys, 0.0f);
+        BeginShaderMode(game.lightingSys.shader);
+        DrawPickups(activeWorld.pickups);
+        EndShaderMode();
+    }
+    else
+    {
+        DrawWorldLit(activeWorld, game.lighting, game.elapsedTime, false);
+        DrawPickups(activeWorld.pickups);
+    }
+
+    DrawWorldEmissive(activeWorld, game.lighting, game.elapsedTime, game.lightingSys.ready);
+    DrawEnemies(activeWorld.enemies, game.camera.playerCamera, game.enemySprites,
+                &game.lighting, &activeFireLights, enemyFogDensity);
+    DrawWeather3D(game.weather, game.player.position, activeWorld.theme.isOutdoor);
+    DrawSparks3D(game.sparks);
     if (game.hitIndicatorTimer > 0.0f)
         DrawSphere(game.lastHitPoint, 0.08f, ORANGE);
+
+    SetLightingSurfaceDetail(game.lightingSys, 0.0f);
     DrawWeapon(game.weapon, game.camera.playerCamera);
     EndMode3D();
 }

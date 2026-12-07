@@ -2,8 +2,11 @@
 
 #include <raylib.h>
 #include <vector>
+#include "atmosphere.h"
+#include "audio.h"
 #include "camera.h"
 #include "enemy.h"
+#include "lighting.h"
 #include "player.h"
 #include "weapon.h"
 #include "world.h"
@@ -18,6 +21,9 @@ enum class GameState
 enum class InteractHint
 {
     None,
+    BrazierCanLight,
+    BrazierNeedFuel,
+    BrazierRainBlocked,
     DoorNeedKey,
     DoorCanOpen,
     Portal
@@ -38,6 +44,15 @@ struct ZoneState
     bool cleared = false;
 };
 
+struct CombatSpark
+{
+    Vector3 position{};
+    Vector3 velocity{};
+    float life = 0.0f;
+    float maxLife = 0.28f;
+    Color color = GOLD;
+};
+
 struct Game
 {
     std::vector<ZoneState> zones;
@@ -45,14 +60,24 @@ struct Game
     Player player{};
     GameCamera camera{};
     Weapon weapon{};
+    AudioSystem audio{};
+    WorldClock clock{};
+    WeatherState weather{};
+    AtmosphereLighting lighting{};
+    LightingSystem lightingSys{};
     std::vector<EnemySprite> enemySprites;
+    std::vector<CombatSpark> sparks;
 
     GameState state = GameState::Title;
     InteractHint interactHint = InteractHint::None;
     Vector3 lastHitPoint = {0.0f, 0.0f, 0.0f};
     float hitIndicatorTimer = 0.0f;
     float hitStopTimer = 0.0f;
+    float riposteWindowTimer = 0.0f;
     float deadTimer = 0.0f;
+    float footstepTimer = 0.0f;
+    float elapsedTime = 0.0f;
+    bool playerInFirelight = false;
 };
 
 void InitGame(Game &game);

@@ -7,9 +7,12 @@ struct GameCamera
     float mouseSensitivity;
     float pitch;
     float yaw;
+    float kickPitchDeg;
+    float kickRollDeg;
 };
 
 void InitGameCamera(GameCamera &cam, Vector3 startPosition);
-void UpdateGameCamera(GameCamera &cam, Vector3 targetEyePos);
+void AddCameraKick(GameCamera &cam, float pitchDeg, float rollDeg);
+void UpdateGameCamera(GameCamera &cam, Vector3 targetEyePos, float dt);
 Vector3 GetCameraForward(const GameCamera &cam);
 Vector3 GetCameraRight(const GameCamera &cam);

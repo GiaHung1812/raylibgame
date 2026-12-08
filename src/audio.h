@@ -8,6 +8,8 @@ enum class SfxId
 {
     SwingLight = 0,
     SwingThrust,
+    CrossbowFire,
+    FireballCast,
     HitFlesh,
     HitWall,
     Block,
@@ -16,6 +18,7 @@ enum class SfxId
     Pickup,
     DoorOpen,
     BrazierLight,
+    Craft,
     Footstep,
     Count
 };

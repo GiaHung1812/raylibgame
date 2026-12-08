@@ -34,4 +34,5 @@ void SetLightingModelIdentity(const LightingSystem &sys);
 void SetLightingSurfaceDetail(const LightingSystem &sys, float detail);
 void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
                             const WeatherState &weather, const AtmosphereLighting &atmo,
-                            const Camera3D &camera, const World &world, float timeSec);
+                            const Camera3D &camera, const World &world, float timeSec,
+                            const std::vector<FireLight> *extraLights = nullptr);

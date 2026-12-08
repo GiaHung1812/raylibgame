@@ -20,11 +20,11 @@ static const std::array<EnemyDef, ENEMY_TYPE_COUNT> ENEMY_DEFS = {{
     // EnemyType::Skeleton
     {"Skeleton", "assets/sprites/skeletonSheet.png", 200.0f, false,
      0.4f, 1.75f, 2.6f, 100.0f, 12.0f, 1.4f, 1.0f,
-     {ItemType::Key, 1}, {ItemType::Gold, 10}},
+     {{{ItemType::Key, 1}, {ItemType::Bone, 1}, {ItemType::Gold, 10}}}},
     // EnemyType::Goblin
     {"Goblin", "assets/sprites/goblinSheet.png", 409.6f, true,
      0.4f, 1.75f, 3.4f, 80.0f, 8.0f, 1.35f, 0.85f,
-     {ItemType::HealthPotion, 1}, {ItemType::Gold, 5}},
+     {{{ItemType::HealthPotion, 1}, {ItemType::Fang, 1}, {ItemType::Gold, 5}}}},
 }};
 
 const EnemyDef &GetEnemyDef(EnemyType type)
@@ -267,13 +267,19 @@ void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type)
 void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy)
 {
     const EnemyDef &def = GetEnemyDef(enemy.type);
-    Vector3 primaryPos = {enemy.position.x, 0.0f, enemy.position.z};
-    Vector3 secondaryPos = {enemy.position.x + 0.3f, 0.0f, enemy.position.z};
+    static constexpr Vector3 OFFSETS[3] = {
+        {0.0f, 0.0f, 0.0f},
+        {0.34f, 0.0f, 0.12f},
+        {-0.28f, 0.0f, 0.24f}};
 
-    if (def.primaryDrop.amount > 0)
-        SpawnPickup(pickups, def.primaryDrop.type, primaryPos, def.primaryDrop.amount);
-    if (def.secondaryDrop.amount > 0)
-        SpawnPickup(pickups, def.secondaryDrop.type, secondaryPos, def.secondaryDrop.amount);
+    for (size_t i = 0; i < def.drops.size(); ++i)
+    {
+        if (def.drops[i].amount > 0)
+        {
+            Vector3 dropPos = {enemy.position.x + OFFSETS[i].x, 0.0f, enemy.position.z + OFFSETS[i].z};
+            SpawnPickup(pickups, def.drops[i].type, dropPos, def.drops[i].amount);
+        }
+    }
 }
 
 AABB GetEnemyAABB(const Enemy &enemy)

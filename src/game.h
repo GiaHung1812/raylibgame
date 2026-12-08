@@ -1,6 +1,7 @@
 #pragma once
 
 #include <raylib.h>
+#include <string>
 #include <vector>
 #include "atmosphere.h"
 #include "audio.h"
@@ -8,6 +9,7 @@
 #include "enemy.h"
 #include "lighting.h"
 #include "player.h"
+#include "projectile.h"
 #include "weapon.h"
 #include "world.h"
 
@@ -15,6 +17,7 @@ enum class GameState
 {
     Title,
     Playing,
+    Crafting,
     DeadScene
 };
 
@@ -67,6 +70,7 @@ struct Game
     LightingSystem lightingSys{};
     std::vector<EnemySprite> enemySprites;
     std::vector<CombatSpark> sparks;
+    std::vector<Projectile> projectiles;
 
     GameState state = GameState::Title;
     InteractHint interactHint = InteractHint::None;
@@ -78,6 +82,9 @@ struct Game
     float footstepTimer = 0.0f;
     float elapsedTime = 0.0f;
     bool playerInFirelight = false;
+
+    std::string statusToast;
+    float statusToastTimer = 0.0f;
 };
 
 void InitGame(Game &game);

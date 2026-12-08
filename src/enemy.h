@@ -1,6 +1,7 @@
 #pragma once
 
 #include <raylib.h>
+#include <array>
 #include <vector>
 #include "atmosphere.h"
 #include "collisions.h"
@@ -43,8 +44,7 @@ struct EnemyDef
     float attackDamage = 10.0f;
     float attackRange = 1.4f;
     float attackCooldown = 1.0f;
-    EnemyLootEntry primaryDrop{ItemType::Gold, 0};
-    EnemyLootEntry secondaryDrop{ItemType::Gold, 0};
+    std::array<EnemyLootEntry, 3> drops{};
 };
 
 struct EnemySprite

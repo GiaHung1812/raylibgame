@@ -2,6 +2,15 @@
 
 #include <raylib.h>
 
+enum class WeaponType
+{
+    Sword = 0,
+    Battleaxe = 1,
+    Crossbow = 2,
+    EmberStaff = 3,
+    Count
+};
+
 enum class WeaponState
 {
     Idle,
@@ -28,9 +37,13 @@ struct WeaponPose
 
 struct Weapon
 {
+    WeaponType activeType = WeaponType::Sword;
     WeaponState state = WeaponState::Idle;
     SwordAttackType currentAttack = SwordAttackType::RightSlash;
-    Model model{};
+
+    Model model{};       // Sword GLB model
+    Model cubeModel{};   // Shared procedural cube for axe/crossbow/staff
+    Model sphereModel{}; // Shared procedural sphere for staff ember orb
     Vector3 scale = {0.017f, 0.017f, 0.017f};
 
     // Rest pose offsets
@@ -45,11 +58,11 @@ struct Weapon
     WeaponPose pose{};
     WeaponPose startPose{};
 
-    // Swing timing
+    // Attack / fire timing
     float swingTimer = 0.0f;
-    float swingDuration = 0.32f;
-    float hitWindowStart = 0.09f;
-    float hitWindowEnd = 0.19f;
+    float swingDuration = 0.34f;
+    float hitWindowStart = 0.11f;
+    float hitWindowEnd = 0.22f;
     bool hitTriggered = false;
     int attackId = 0;
 
@@ -58,12 +71,16 @@ struct Weapon
     float comboTimer = 0.0f;
     float comboResetTime = 0.90f;
 
-    // Block / parry animation state
+    // Block / parry / equip / aim state
     float blockRecoil = 0.0f;
     float parryRaisePulse = 0.0f;
     float parryAnimTimer = 0.0f;
     float parryAnimDuration = 0.34f;
     bool inParryDeflect = false;
+    bool isAiming = false;
+    float aimBlend = 0.0f;
+    float equipTimer = 0.0f;
+    float visualTime = 0.0f;
 
     // Viewmodel bobbing state
     float bobTimer = 0.0f;
@@ -73,14 +90,19 @@ struct Weapon
 
 void InitWeapon(Weapon &weapon);
 void ResetWeapon(Weapon &weapon);
+void SwitchWeapon(Weapon &weapon, WeaponType nextType);
+const char *GetWeaponName(WeaponType type);
+bool IsMeleeWeapon(const Weapon &weapon);
 bool StartWeaponSwing(Weapon &weapon);
 bool StartWeaponRiposte(Weapon &weapon);
 bool CanStartWeaponBlock(const Weapon &weapon);
 void SetWeaponBlocking(Weapon &weapon, bool blocking);
+void SetWeaponAiming(Weapon &weapon, bool aiming);
 void TriggerWeaponBlockRecoil(Weapon &weapon, bool parried);
 bool UpdateWeapon(Weapon &weapon, bool isMoving, bool isSprinting, float dt);
 float GetWeaponDamage(const Weapon &weapon);
 float GetWeaponRange(const Weapon &weapon);
 float GetWeaponKnockback(const Weapon &weapon);
+int GetWeaponMaxTargets(const Weapon &weapon);
 void DrawWeapon(const Weapon &weapon, const Camera3D &camera);
 void UnloadWeapon(Weapon &weapon);

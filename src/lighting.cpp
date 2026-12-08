@@ -79,7 +79,8 @@ void SetLightingSurfaceDetail(const LightingSystem &sys, float detail)
 
 void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
                             const WeatherState &weather, const AtmosphereLighting &atmo,
-                            const Camera3D &camera, const World &world, float timeSec)
+                            const Camera3D &camera, const World &world, float timeSec,
+                            const std::vector<FireLight> *extraLights)
 {
     if (!sys.ready)
         return;
@@ -177,6 +178,17 @@ void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
                           {0.26f * pulse, 0.78f * pulse, 1.0f * pulse},
                           5.8f,
                           Vector3DistanceSqr(lpos, camera.position)});
+    }
+
+    if (extraLights != nullptr)
+    {
+        for (const auto &fl : *extraLights)
+        {
+            lights.push_back({fl.position,
+                              {1.0f, 0.58f, 0.18f},
+                              fl.radius,
+                              Vector3DistanceSqr(fl.position, camera.position)});
+        }
     }
 
     // Subtle close-range visibility aura around player so unlit corridors remain navigable

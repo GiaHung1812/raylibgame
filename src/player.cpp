@@ -7,6 +7,7 @@ constexpr float GRAVITY = -20.0f;      // Downward acceleration (m/s^2)
 constexpr float JUMP_FORCE = 8.0f;     // Upward impulse on jump (m/s)
 constexpr float BOB_FREQUENCY = 10.0f; // Head bobbing speed (steps/sec)
 constexpr float BOB_AMPLITUDE = 0.05f; // Head bobbing vertical offset (meters)
+constexpr float MANA_REGEN_RATE = 4.5f; // Passive mana regen per second
 
 void InitPlayer(Player &player, Vector3 startPos)
 {
@@ -16,6 +17,10 @@ void InitPlayer(Player &player, Vector3 startPos)
     player.sprintSpeed = 7.4f;
     player.maxHealth = 100.0f;
     player.health = player.maxHealth;
+    player.maxMana = 100.0f;
+    player.mana = player.maxMana;
+    player.meleeUpgradeLevel = 0;
+    player.staffUpgradeLevel = 0;
     player.eyeHeight = 1.6f;
     player.colliderSize = {0.5f, 1.8f, 0.5f};
     player.isGrounded = false;
@@ -41,6 +46,9 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool 
         player.parryFlashTimer = fmaxf(0.0f, player.parryFlashTimer - deltaTime);
     if (player.parryTimer > 0.0f)
         player.parryTimer = fmaxf(0.0f, player.parryTimer - deltaTime);
+
+    if (player.mana < player.maxMana)
+        player.mana = fminf(player.maxMana, player.mana + MANA_REGEN_RATE * deltaTime);
 
     bool hasMoveInput = Vector3LengthSqr(moveDirection) > 0.0001f;
     if (hasMoveInput)
@@ -158,6 +166,36 @@ bool HealPlayer(Player &player, float amount)
 
     player.health = fminf(player.maxHealth, player.health + amount);
     return true;
+}
+
+bool ConsumeMana(Player &player, float amount)
+{
+    if (amount <= 0.0f)
+        return true;
+    if (player.mana < amount)
+        return false;
+
+    player.mana -= amount;
+    return true;
+}
+
+bool RestoreMana(Player &player, float amount)
+{
+    if (amount <= 0.0f || player.mana >= player.maxMana)
+        return false;
+
+    player.mana = fminf(player.maxMana, player.mana + amount);
+    return true;
+}
+
+float GetMeleeDamageMultiplier(const Player &player)
+{
+    return 1.0f + static_cast<float>(player.meleeUpgradeLevel) * 0.15f;
+}
+
+float GetStaffDamageMultiplier(const Player &player)
+{
+    return 1.0f + static_cast<float>(player.staffUpgradeLevel) * 0.15f;
 }
 
 Vector3 GetPlayerEyePosition(const Player &player)

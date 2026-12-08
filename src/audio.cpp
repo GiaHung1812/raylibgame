@@ -78,6 +78,37 @@ Sound SynthesizeSfx(SfxId id)
         break;
     }
 
+    case SfxId::CrossbowFire:
+    {
+        initDuration(0.18f);
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            float t = static_cast<float>(i) / SAMPLE_RATE;
+            float u = static_cast<float>(i) / static_cast<float>(out.size());
+            float snap = NextNoise(rng) * expf(-u * 22.0f) * 0.65f;
+            float twang = sinf(2.0f * PI * (320.0f - 140.0f * u) * t) * expf(-u * 8.0f) * 0.55f;
+            float click = sinf(2.0f * PI * 920.0f * t) * expf(-u * 30.0f) * 0.35f;
+            out[i] = (snap + twang + click) * 0.85f;
+        }
+        break;
+    }
+
+    case SfxId::FireballCast:
+    {
+        initDuration(0.32f);
+        float lp = 0.0f;
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            float t = static_cast<float>(i) / SAMPLE_RATE;
+            float u = static_cast<float>(i) / static_cast<float>(out.size());
+            float env = expf(-u * 4.2f) * sinf(Clamp(u * 9.0f, 0.0f, 1.0f) * PI * 0.5f);
+            lp += (NextNoise(rng) - lp) * (0.09f + 0.22f * (1.0f - u));
+            float roar = sinf(2.0f * PI * (150.0f - 70.0f * u) * t) * 0.48f;
+            out[i] = (lp * 1.6f + roar) * env * 0.85f;
+        }
+        break;
+    }
+
     case SfxId::HitFlesh:
     {
         initDuration(0.15f);
@@ -206,6 +237,22 @@ Sound SynthesizeSfx(SfxId id)
         break;
     }
 
+    case SfxId::Craft:
+    {
+        initDuration(0.28f);
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            float t = static_cast<float>(i) / SAMPLE_RATE;
+            float u = static_cast<float>(i) / static_cast<float>(out.size());
+            float env = expf(-u * 5.2f);
+            float anvil = sinf(2.0f * PI * 860.0f * t) * 0.45f +
+                          sinf(2.0f * PI * 1290.0f * t) * 0.35f +
+                          sinf(2.0f * PI * 1720.0f * t) * 0.20f;
+            out[i] = anvil * env * 0.72f;
+        }
+        break;
+    }
+
     case SfxId::Footstep:
     {
         initDuration(0.08f);
@@ -237,6 +284,10 @@ const char *GetCustomSfxPath(SfxId id)
         return "assets/sfx/swing_light.wav";
     case SfxId::SwingThrust:
         return "assets/sfx/swing_thrust.wav";
+    case SfxId::CrossbowFire:
+        return "assets/sfx/crossbow_fire.wav";
+    case SfxId::FireballCast:
+        return "assets/sfx/fireball_cast.wav";
     case SfxId::HitFlesh:
         return "assets/sfx/hit_flesh.wav";
     case SfxId::HitWall:
@@ -253,6 +304,8 @@ const char *GetCustomSfxPath(SfxId id)
         return "assets/sfx/door_open.wav";
     case SfxId::BrazierLight:
         return "assets/sfx/brazier_light.wav";
+    case SfxId::Craft:
+        return "assets/sfx/craft.wav";
     case SfxId::Footstep:
         return "assets/sfx/footstep.wav";
     case SfxId::Count:

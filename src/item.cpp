@@ -23,6 +23,12 @@ PickupVisual GetPickupVisual(ItemType type)
         return {{0.40f, 0.14f, 0.14f}, YELLOW};
     case ItemType::Fuel:
         return {{0.34f, 0.24f, 0.24f}, ORANGE};
+    case ItemType::Bone:
+        return {{0.36f, 0.12f, 0.12f}, RAYWHITE};
+    case ItemType::Fang:
+        return {{0.16f, 0.28f, 0.16f}, LIME};
+    case ItemType::Bolt:
+        return {{0.42f, 0.08f, 0.08f}, BROWN};
     case ItemType::Gold:
     default:
         return {{0.26f, 0.26f, 0.14f}, GOLD};

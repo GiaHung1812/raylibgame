@@ -9,7 +9,10 @@ enum class ItemType
     ManaPotion,
     Gold,
     Key,
-    Fuel
+    Fuel,
+    Bone,
+    Fang,
+    Bolt
 };
 
 struct Pickup

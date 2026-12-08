@@ -55,6 +55,8 @@ struct EnemySprite
 {
     Texture2D texture{};
     float baseFrameHeight = 200.0f;
+    // Exact bottom transparent padding ratio [row][col] measured from sprite pixels so boots touch floor
+    std::array<std::array<float, 5>, 6> cellFootPad{};
 };
 
 struct Enemy
@@ -94,8 +96,12 @@ struct Enemy
 
     bool attackSwinging = false;
     bool attackHitApplied = false;
+    bool isStrafing = false;
+    float strafeSign = 1.0f;
+    float strafeSwitchTimer = 0.0f;
 
-    // Directional billboard hysteresis (0=Front, 1=SideRight, 2=SideLeft, 3=Back)
+    // 6-direction billboard hysteresis:
+    // 0=FrontRight, 1=FrontLeft, 2=SideRight, 3=SideLeft, 4=BackRight, 5=BackLeft
     int facingView = 0;
     int candidateFacingView = 0;
     int facingStreak = 0;

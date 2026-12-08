@@ -633,11 +633,11 @@ void DrawWorldLit(const World &world, const AtmosphereLighting &lighting, float 
 
 void DrawWorldGroundDecals(const World &world, float timeSec)
 {
-    // Subtle dark base shadow beneath each Brazier pedestal
+    // Subtle dark base shadow beneath each Brazier pedestal (flush to -0.01f floor plane)
     for (const auto &brazier : world.braziers)
     {
-        DrawCylinder({brazier.position.x, 0.006f, brazier.position.z}, 0.68f, 0.72f, 0.005f, 14,
-                     Fade(BLACK, 0.28f));
+        DrawCylinder({brazier.position.x, -0.006f, brazier.position.z}, 0.68f, 0.72f, 0.002f, 14,
+                     Fade(BLACK, 0.30f));
     }
 
     // Soft shadow dot beneath floating pickups so they anchor visually to the floor
@@ -645,8 +645,8 @@ void DrawWorldGroundDecals(const World &world, float timeSec)
     {
         if (pickup.collected)
             continue;
-        DrawCylinder({pickup.position.x, 0.008f, pickup.position.z}, 0.22f, 0.24f, 0.005f, 10,
-                     Fade(BLACK, 0.30f));
+        DrawCylinder({pickup.position.x, -0.006f, pickup.position.z}, 0.22f, 0.24f, 0.002f, 10,
+                     Fade(BLACK, 0.32f));
     }
 
     // Portal base shadow + pulsing arcane rune pool on the floor
@@ -654,11 +654,11 @@ void DrawWorldGroundDecals(const World &world, float timeSec)
     {
         float pulse = 0.85f + 0.15f * sinf(timeSec * 3.6f);
         Color glowCol = portal.isReturn ? Color{155, 85, 255, 255} : Color{55, 210, 255, 255};
-        DrawCylinder({portal.position.x, 0.007f, portal.position.z}, 1.25f, 1.32f, 0.005f, 20,
-                     Fade(BLACK, 0.36f));
-        DrawCylinder({portal.position.x, 0.011f, portal.position.z}, 1.05f * pulse, 1.12f * pulse, 0.005f, 20,
-                     Fade(glowCol, 0.22f * pulse));
-        DrawCylinder({portal.position.x, 0.014f, portal.position.z}, 0.56f * pulse, 0.62f * pulse, 0.005f, 16,
+        DrawCylinder({portal.position.x, -0.006f, portal.position.z}, 1.25f, 1.32f, 0.002f, 20,
+                     Fade(BLACK, 0.38f));
+        DrawCylinder({portal.position.x, -0.004f, portal.position.z}, 1.05f * pulse, 1.12f * pulse, 0.002f, 20,
+                     Fade(glowCol, 0.24f * pulse));
+        DrawCylinder({portal.position.x, -0.002f, portal.position.z}, 0.56f * pulse, 0.62f * pulse, 0.002f, 16,
                      Fade(WHITE, 0.20f * pulse));
     }
 }
@@ -688,7 +688,8 @@ void DrawSinglePortalBillboard(const Portal &portal, const Camera3D &camera, flo
         Rectangle src = {static_cast<float>(runeFrame) * 200.0f,
                          portal.isReturn ? 200.0f : 0.0f,
                          200.0f, 200.0f};
-        Vector3 archPos = {portal.position.x, 1.40f, portal.position.z};
+        // Anchor stone arch base solidly onto the -0.01f floor plane (accounting for 3px bottom pad)
+        Vector3 archPos = {portal.position.x, 1.33f, portal.position.z};
 
         if (lightingSys.cutoutReady)
             BeginShaderMode(lightingSys.cutoutShader);
@@ -702,7 +703,7 @@ void DrawSinglePortalBillboard(const Portal &portal, const Camera3D &camera, flo
     {
         SetPortalShaderUniforms(lightingSys, timeSec, portal.isReturn);
         Vector2 vortexSize = hasPortalSprite ? Vector2{1.34f, 1.94f} : Vector2{1.90f, 2.45f};
-        float vortexY = hasPortalSprite ? 1.24f : 1.35f;
+        float vortexY = hasPortalSprite ? 1.18f : 1.30f;
         Vector3 vortexPos = {
             portal.position.x + toCam.x * 0.04f,
             vortexY,

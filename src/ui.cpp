@@ -5,6 +5,7 @@
 #include <cmath>
 #include "crafting.h"
 #include "item.h"
+#include "save.h"
 
 namespace
 {
@@ -23,7 +24,7 @@ void DrawEnemyHealthBars(const Game &game)
 
     for (const auto &enemy : world.enemies)
     {
-        if (enemy.state == EnemyState::Dead)
+        if (enemy.state == EnemyState::Dead || enemy.type == EnemyType::Boss)
             continue;
         if (enemy.health >= enemy.maxHealth && enemy.staggerTimer <= 0.0f)
             continue;
@@ -141,7 +142,7 @@ void DrawMinimap(const Game &game, int frameX, int frameY, int frameSize)
             continue;
 
         Vector2 mp = worldToMap(portal.position);
-        DrawCircleV(mp, 3.8f, SKYBLUE);
+        DrawCircleV(mp, 3.8f, portal.isReturn ? Color{160, 100, 255, 255} : SKYBLUE);
         DrawCircleV(mp, 1.8f, WHITE);
     }
 
@@ -168,7 +169,7 @@ void DrawMinimap(const Game &game, int frameX, int frameY, int frameSize)
     constexpr float maxEnemyShowSq = 15.0f * 15.0f;
     for (const auto &enemy : world.enemies)
     {
-        if (enemy.state == EnemyState::Dead)
+        if (enemy.state == EnemyState::Dead || enemy.type == EnemyType::Boss)
             continue;
         if (Vector3DistanceSqr(enemy.position, game.player.position) > maxEnemyShowSq)
             continue;
@@ -178,7 +179,14 @@ void DrawMinimap(const Game &game, int frameX, int frameY, int frameSize)
             continue;
 
         Vector2 mp = worldToMap(enemy.position);
-        DrawCircleV(mp, 2.8f, (enemy.staggerTimer > 0.0f) ? GOLD : RED);
+        if (enemy.type == EnemyType::Boss)
+            DrawCircleV(mp, 4.2f, Color{255, 40, 110, 255});
+        else if (enemy.type == EnemyType::CursedGuard)
+            DrawCircleV(mp, 3.2f, (enemy.staggerTimer > 0.0f) ? GOLD : Color{255, 95, 45, 255});
+        else if (enemy.type == EnemyType::ShadowWraith)
+            DrawCircleV(mp, 3.0f, (enemy.staggerTimer > 0.0f) ? GOLD : PURPLE);
+        else
+            DrawCircleV(mp, 2.8f, (enemy.staggerTimer > 0.0f) ? GOLD : RED);
     }
 
     Vector2 pp = worldToMap(game.player.position);
@@ -255,6 +263,30 @@ void DrawHUD(const Game &game)
     int screenH = GetScreenHeight();
 
     DrawEnemyHealthBars(game);
+
+    // Top-center Boss Health Bar when Boss is active in the current zone
+    for (const auto &enemy : world.enemies)
+    {
+        if (enemy.type == EnemyType::Boss && enemy.state != EnemyState::Dead &&
+            (enemy.state != EnemyState::Idle || enemy.health < enemy.maxHealth))
+        {
+            const int bw = 460;
+            const int bh = 20;
+            const int bx = (screenW - bw) / 2;
+            const int by = 52;
+            float ratio = (enemy.maxHealth > 0.0f) ? Clamp(enemy.health / enemy.maxHealth, 0.0f, 1.0f) : 0.0f;
+            const char *title = (enemy.bossPhase >= 2)
+                                    ? "WARDEN OF THE TIDE  [PHASE II - ENRAGED]"
+                                    : "WARDEN OF THE TIDE  [PHASE I]";
+            DrawCenteredText(title, by - 22, 18, (enemy.bossPhase >= 2) ? Color{255, 95, 110, 255} : GOLD);
+            DrawRectangle(bx - 2, by - 2, bw + 4, bh + 4, Fade(BLACK, 0.80f));
+            DrawRectangle(bx, by, static_cast<int>(bw * ratio), bh,
+                          (enemy.bossPhase >= 2) ? Color{215, 30, 75, 255} : Color{165, 35, 125, 255});
+            DrawRectangleLines(bx - 2, by - 2, bw + 4, bh + 4, GOLD);
+            DrawCenteredText(TextFormat("%.0f / %.0f", enemy.health, enemy.maxHealth), by + 2, 15, WHITE);
+            break;
+        }
+    }
 
     // Screen edge flash feedback for hurt / block / parry
     if (player.damageFlashTimer > 0.0f)
@@ -419,7 +451,7 @@ void DrawHUD(const Game &game)
 
     const int panelW = 248;
     const int panelX = screenW - panelW - 10;
-    DrawRectangle(panelX, 10, panelW, 92, Fade(BLACK, 0.55f));
+    DrawRectangle(panelX, 10, panelW, 108, Fade(BLACK, 0.55f));
     DrawText(TextFormat("Day %d  %02d:%02d  [%s]", game.clock.dayCount, hours, minutes,
                         GetTimePhaseName(game.lighting.phase)),
              panelX + 10, 16, 17, phaseColor);
@@ -427,7 +459,8 @@ void DrawHUD(const Game &game)
              (game.weather.type == WeatherType::Rain) ? SKYBLUE : LIGHTGRAY);
     DrawText(TextFormat("Braziers Lit: %d / %d", litBraziers, totalBraziers), panelX + 10, 58, 16,
              (totalBraziers > 0 && litBraziers == totalBraziers) ? GOLD : ORANGE);
-    DrawText("[T] +2h   [R] Rain", panelX + 10, 80, 13, GRAY);
+    DrawText("[T] +2h   [R] Rain", panelX + 10, 78, 13, GRAY);
+    DrawText("[F5] Save  [F9] Load", panelX + 10, 93, 13, LIGHTGRAY);
 
     // Always-on Fog-of-War Minimap (bottom-right)
     const int mapSize = 192;
@@ -502,11 +535,44 @@ void DrawTitleOverlay()
     DrawRectangle(0, 0, screenW, screenH, Fade(BLACK, 0.72f));
 
     int centerY = screenH / 2;
-    DrawCenteredText("NIGHTTIDE", centerY - 96, 56, GOLD);
-    DrawCenteredText("WASD: Move | Shift: Sprint | Space: Jump | E: Interact | H/J: HP/MP Potion", centerY - 12, 17, SKYBLUE);
-    DrawCenteredText("1-4: Weapons (Sword / Axe / Crossbow / Staff) | LMB: Attack | RMB: Parry / Aim", centerY + 14, 17, GOLD);
-    DrawCenteredText("Light Braziers with Fuel & Press [C] in Firelight to Craft & Upgrade", centerY + 40, 16, ORANGE);
-    DrawCenteredText("PRESS ENTER OR CLICK TO START", centerY + 86, 24, WHITE);
+    DrawCenteredText("NIGHTTIDE", centerY - 104, 56, GOLD);
+    DrawCenteredText("WASD: Move | Shift: Sprint | Space: Jump | E: Interact | H/J: HP/MP Potion", centerY - 20, 17, SKYBLUE);
+    DrawCenteredText("1-4: Weapons (Sword / Axe / Crossbow / Staff) | LMB: Attack | RMB: Parry / Aim", centerY + 6, 17, GOLD);
+    DrawCenteredText("Light Braziers & Press [C] in Firelight to Craft | [F5] Save  [F9] Load", centerY + 32, 16, ORANGE);
+    if (HasSaveFile())
+    {
+        DrawCenteredText("PRESS ENTER OR CLICK TO CONTINUE SAVED RUN", centerY + 78, 22, GREEN);
+        DrawCenteredText("PRESS [N] TO START A NEW GAME", centerY + 110, 18, WHITE);
+    }
+    else
+    {
+        DrawCenteredText("PRESS ENTER OR CLICK TO START", centerY + 82, 24, WHITE);
+    }
+}
+
+void DrawVictoryOverlay(const Game &game)
+{
+    int screenW = GetScreenWidth();
+    int screenH = GetScreenHeight();
+    DrawRectangle(0, 0, screenW, screenH, Fade(BLACK, 0.78f));
+
+    int clearedCount = 0;
+    int totalLit = 0;
+    for (const auto &z : game.zones)
+    {
+        if (z.cleared)
+            clearedCount++;
+        if (z.initialized)
+            totalLit += CountLitBraziers(z.world);
+    }
+
+    int centerY = screenH / 2;
+    DrawCenteredText("VICTORY", centerY - 100, 60, GOLD);
+    DrawCenteredText("The Warden of the Tide has fallen. The lighthouse burns again.", centerY - 26, 20, SKYBLUE);
+    DrawCenteredText(TextFormat("Days Survived: %d   |   Zones Cleared: %d / %d   |   Braziers Lit: %d",
+                                game.clock.dayCount, clearedCount, static_cast<int>(game.zones.size()), totalLit),
+                     centerY + 14, 18, WHITE);
+    DrawCenteredText("[SPACE] Keep Exploring   |   [ENTER] New Run", centerY + 74, 22, ORANGE);
 }
 
 void DrawDeadSceneOverlay(float deadTimer)
@@ -540,6 +606,10 @@ void DrawGameUI(const Game &game)
     case GameState::Crafting:
         DrawHUD(game);
         DrawCraftingOverlay(game);
+        break;
+    case GameState::Victory:
+        DrawHUD(game);
+        DrawVictoryOverlay(game);
         break;
     case GameState::DeadScene:
         DrawDeadSceneOverlay(game.deadTimer);

@@ -253,6 +253,23 @@ Sound SynthesizeSfx(SfxId id)
         break;
     }
 
+    case SfxId::BossRoar:
+    {
+        initDuration(0.75f);
+        float lp = 0.0f;
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            float t = static_cast<float>(i) / SAMPLE_RATE;
+            float u = static_cast<float>(i) / static_cast<float>(out.size());
+            float env = sinf(Clamp(u * 4.5f, 0.0f, 1.0f) * PI * 0.5f) * expf(-u * 2.2f);
+            lp += (NextNoise(rng) - lp) * 0.05f;
+            float growl = sinf(2.0f * PI * (82.0f - 28.0f * u) * t) * 0.55f +
+                          sinf(2.0f * PI * (124.0f - 40.0f * u) * t) * 0.30f;
+            out[i] = (growl + lp * 1.4f) * env * 0.90f;
+        }
+        break;
+    }
+
     case SfxId::Footstep:
     {
         initDuration(0.08f);
@@ -306,6 +323,8 @@ const char *GetCustomSfxPath(SfxId id)
         return "assets/sfx/brazier_light.wav";
     case SfxId::Craft:
         return "assets/sfx/craft.wav";
+    case SfxId::BossRoar:
+        return "assets/sfx/boss_roar.wav";
     case SfxId::Footstep:
         return "assets/sfx/footstep.wav";
     case SfxId::Count:

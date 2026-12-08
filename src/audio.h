@@ -19,6 +19,7 @@ enum class SfxId
     DoorOpen,
     BrazierLight,
     Craft,
+    BossRoar,
     Footstep,
     Count
 };

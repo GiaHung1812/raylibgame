@@ -25,6 +25,16 @@ struct LightingSystem
     int locLightPos = -1;
     int locLightColor = -1;
     int locLightRadius = -1;
+
+    Shader cutoutShader{};
+    bool cutoutReady = false;
+
+    Shader portalShader{};
+    bool portalReady = false;
+    int locPortalTime = -1;
+    int locPortalColorA = -1;
+    int locPortalColorB = -1;
+    Texture2D whiteTex{};
 };
 
 void InitLightingSystem(LightingSystem &sys);
@@ -32,6 +42,7 @@ void UnloadLightingSystem(LightingSystem &sys);
 void ApplyLightingShaderToModel(const LightingSystem &sys, Model &model);
 void SetLightingModelIdentity(const LightingSystem &sys);
 void SetLightingSurfaceDetail(const LightingSystem &sys, float detail);
+void SetPortalShaderUniforms(const LightingSystem &sys, float timeSec, bool isReturn);
 void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
                             const WeatherState &weather, const AtmosphereLighting &atmo,
                             const Camera3D &camera, const World &world, float timeSec,

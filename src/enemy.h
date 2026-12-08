@@ -14,6 +14,9 @@ enum class EnemyType
 {
     Skeleton = 0,
     Goblin = 1,
+    ShadowWraith = 2,
+    Boss = 3,
+    CursedGuard = 4,
     Count
 };
 
@@ -37,6 +40,7 @@ struct EnemyDef
     const char *spritePath = "";
     float frameSize = 200.0f;
     bool removeBlackBg = false;
+    bool has4DirSheet = false;
     float radius = 0.4f;
     float height = 1.75f;
     float speed = 2.6f;
@@ -58,6 +62,7 @@ struct Enemy
     EnemyType type = EnemyType::Skeleton;
     Vector3 position = {0.0f, 0.0f, 0.0f};
     Vector3 velocity = {0.0f, 0.0f, 0.0f};
+    Vector3 facingDir = {0.0f, 0.0f, 1.0f};
     float radius = 0.4f;
     float height = 1.75f;
     float speed = 2.6f;
@@ -76,7 +81,24 @@ struct Enemy
     float hitFlashTimer = 0.0f;
     float staggerTimer = 0.0f;
     float attackCooldown = 0.0f;
+    float rangedCooldown = 2.6f;
+    int bossPhase = 1;
     float deathTimer = 0.0f;
+
+    Vector3 spawnPos = {0.0f, 0.0f, 0.0f};
+    Vector3 patrolTarget = {0.0f, 0.0f, 0.0f};
+    float patrolWaitTimer = 0.0f;
+    float patrolMoveTimer = 0.0f;
+    bool hasPatrolTarget = false;
+    bool isPatrolling = false;
+
+    bool attackSwinging = false;
+    bool attackHitApplied = false;
+
+    // Directional billboard hysteresis (0=Front, 1=SideRight, 2=SideLeft, 3=Back)
+    int facingView = 0;
+    int candidateFacingView = 0;
+    int facingStreak = 0;
 
     std::vector<Vector3> path;
     size_t pathIndex = 0;
@@ -86,12 +108,22 @@ struct Enemy
     bool hasLastKnownPos = false;
 };
 
+struct EnemyShot
+{
+    Vector3 origin{};
+    Vector3 direction{};
+    float damage = 14.0f;
+};
+
 struct EnemyUpdateResult
 {
     bool playerHit = false;
     bool playerBlocked = false;
     bool playerParried = false;
+    bool bossPhaseTriggered = false;
+    bool bossDefeated = false;
     Vector3 eventPos = {0.0f, 0.0f, 0.0f};
+    std::vector<EnemyShot> shots;
 };
 
 const EnemyDef &GetEnemyDef(EnemyType type);
@@ -104,10 +136,18 @@ void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy);
 AABB GetEnemyAABB(const Enemy &enemy);
 bool HasLineOfSight(Vector3 from, Vector3 to, const CollisionList &obstacles);
 void StaggerEnemy(Enemy &enemy, float duration, Vector3 attackerPos, float knockbackForce);
-bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 attackerPos, float knockbackForce);
+bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 attackerPos, float knockbackForce,
+                 bool inFirelight = false, bool isFireDamage = false);
 EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
                                 const CollisionList &obstacles, const NavGrid &navGrid,
                                 bool isNight = false);
+void DrawEnemyGroundShadows(const std::vector<Enemy> &enemies);
+void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
+                              const std::vector<EnemySprite> &sprites, float timeSec,
+                              const AtmosphereLighting *lighting = nullptr,
+                              const std::vector<FireLight> *fireLights = nullptr,
+                              float fogDensity = 0.0f);
 void DrawEnemies(const std::vector<Enemy> &enemies, const Camera3D &camera,
                  const std::vector<EnemySprite> &sprites, const AtmosphereLighting *lighting = nullptr,
-                 const std::vector<FireLight> *fireLights = nullptr, float fogDensity = 0.0f);
+                 const std::vector<FireLight> *fireLights = nullptr, float fogDensity = 0.0f,
+                 float timeSec = 0.0f);

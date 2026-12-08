@@ -18,6 +18,7 @@ enum class GameState
     Title,
     Playing,
     Crafting,
+    Victory,
     DeadScene
 };
 
@@ -36,7 +37,8 @@ struct ZoneConfig
 {
     const char *mapPath = "";
     ZoneTheme theme{};
-    int nextZone = 0;
+    int prevZone = -1;
+    int nextZone = -1;
 };
 
 struct ZoneState
@@ -54,6 +56,21 @@ struct CombatSpark
     float life = 0.0f;
     float maxLife = 0.28f;
     Color color = GOLD;
+    float size = 0.022f;
+};
+
+struct SlashArc
+{
+    Vector3 center{};
+    Vector3 axisA{};
+    Vector3 axisB{};
+    float radius = 0.62f;
+    float thickness = 0.075f;
+    float life = 0.0f;
+    float maxLife = 0.18f;
+    Color coreColor = WHITE;
+    Color glowColor = {255, 195, 95, 255};
+    bool isThrust = false;
 };
 
 struct Game
@@ -68,8 +85,10 @@ struct Game
     WeatherState weather{};
     AtmosphereLighting lighting{};
     LightingSystem lightingSys{};
+    Texture2D portalTexture{};
     std::vector<EnemySprite> enemySprites;
     std::vector<CombatSpark> sparks;
+    std::vector<SlashArc> slashArcs;
     std::vector<Projectile> projectiles;
 
     GameState state = GameState::Title;
@@ -82,12 +101,15 @@ struct Game
     float footstepTimer = 0.0f;
     float elapsedTime = 0.0f;
     bool playerInFirelight = false;
+    bool bossDefeated = false;
 
     std::string statusToast;
     float statusToastTimer = 0.0f;
 };
 
 void InitGame(Game &game);
+void ResetGame(Game &game);
+void EnsureZoneInitialized(Game &game, int zoneIndex);
 void UnloadGame(Game &game);
 void UpdateGame(Game &game, float dt);
 void DrawGame3D(const Game &game);

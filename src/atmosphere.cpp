@@ -58,12 +58,12 @@ constexpr SkyKeyframe OUTDOOR_KEYS[] = {
 void InitAtmosphere(WorldClock &clock, WeatherState &weather)
 {
     clock.timeOfDay = 8.5f;
-    clock.dayDurationSec = 180.0f;
+    clock.dayDurationSec = 300.0f;
     clock.dayCount = 1;
 
     weather.type = WeatherType::Clear;
     weather.intensity = 0.0f;
-    weather.changeTimer = 55.0f;
+    weather.changeTimer = 85.0f;
     weather.drops.resize(RAIN_DROP_COUNT);
     for (auto &drop : weather.drops)
         ResetRainDrop(drop, true);
@@ -84,7 +84,7 @@ void AdvanceWorldClock(WorldClock &clock, float deltaHours)
 void ToggleWeather(WeatherState &weather)
 {
     weather.type = (weather.type == WeatherType::Clear) ? WeatherType::Rain : WeatherType::Clear;
-    weather.changeTimer = (weather.type == WeatherType::Rain) ? 45.0f : 65.0f;
+    weather.changeTimer = (weather.type == WeatherType::Rain) ? 65.0f : 95.0f;
 }
 
 void UpdateAtmosphere(WorldClock &clock, WeatherState &weather, Vector3 playerPos, bool isOutdoor, float dt)

@@ -36,7 +36,7 @@ endif
 
 LDFLAGS  += -L. -L$(RAYLIB_PATH)/src
 
-.PHONY: all clean run
+.PHONY: all clean run test
 
 all: $(TARGET)
 
@@ -54,7 +54,22 @@ else
 endif
 
 run: all
+ifeq ($(OS),Windows_NT)
+	$(TARGET)
+else
 	./$(TARGET)
+endif
+
+TEST_TARGET := $(OBJ_DIR)/test_core$(EXT)
+TEST_SRCS   := tests/test_core.cpp src/collisions.cpp src/pathfinding.cpp src/player.cpp src/item.cpp src/crafting.cpp
+
+test: | $(OBJ_DIR)
+	$(CXX) $(CXXFLAGS) $(TEST_SRCS) -o $(TEST_TARGET) $(LDFLAGS) $(LDLIBS)
+ifeq ($(OS),Windows_NT)
+	$(OBJ_DIR)\test_core$(EXT)
+else
+	./$(TEST_TARGET)
+endif
 
 clean:
 ifeq ($(OS),Windows_NT)

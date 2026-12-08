@@ -60,22 +60,22 @@ struct Weapon
 
     // Attack / fire timing
     float swingTimer = 0.0f;
-    float swingDuration = 0.34f;
-    float hitWindowStart = 0.11f;
-    float hitWindowEnd = 0.22f;
+    float swingDuration = 0.44f;
+    float hitWindowStart = 0.14f;
+    float hitWindowEnd = 0.28f;
     bool hitTriggered = false;
     int attackId = 0;
 
     // Combo chaining state
     int comboIndex = 0;
     float comboTimer = 0.0f;
-    float comboResetTime = 0.90f;
+    float comboResetTime = 1.15f;
 
     // Block / parry / equip / aim state
     float blockRecoil = 0.0f;
     float parryRaisePulse = 0.0f;
     float parryAnimTimer = 0.0f;
-    float parryAnimDuration = 0.34f;
+    float parryAnimDuration = 0.42f;
     bool inParryDeflect = false;
     bool isAiming = false;
     float aimBlend = 0.0f;

@@ -3,18 +3,18 @@
 #include <cmath>
 
 // Physics constants
-constexpr float GRAVITY = -20.0f;      // Downward acceleration (m/s^2)
-constexpr float JUMP_FORCE = 8.0f;     // Upward impulse on jump (m/s)
-constexpr float BOB_FREQUENCY = 10.0f; // Head bobbing speed (steps/sec)
-constexpr float BOB_AMPLITUDE = 0.05f; // Head bobbing vertical offset (meters)
-constexpr float MANA_REGEN_RATE = 4.5f; // Passive mana regen per second
+constexpr float GRAVITY = -20.0f;       // Downward acceleration (m/s^2)
+constexpr float JUMP_FORCE = 7.6f;      // Upward impulse on jump (m/s)
+constexpr float BOB_FREQUENCY = 7.6f;   // Head bobbing speed (steps/sec)
+constexpr float BOB_AMPLITUDE = 0.042f; // Head bobbing vertical offset (meters)
+constexpr float MANA_REGEN_RATE = 4.0f; // Passive mana regen per second
 
 void InitPlayer(Player &player, Vector3 startPos)
 {
     player.position = startPos;
     player.velocity = {0.0f, 0.0f, 0.0f};
-    player.moveSpeed = 5.0f;
-    player.sprintSpeed = 7.4f;
+    player.moveSpeed = 3.8f;
+    player.sprintSpeed = 5.6f;
     player.maxHealth = 100.0f;
     player.health = player.maxHealth;
     player.maxMana = 100.0f;

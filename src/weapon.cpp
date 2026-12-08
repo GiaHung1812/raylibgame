@@ -16,19 +16,19 @@ struct AttackSpec
 
 const AttackSpec &GetAttackSpec(WeaponType type, SwordAttackType attack)
 {
-    // Sword specs
-    static constexpr AttackSpec SWORD_RIGHT = {0.34f, 0.11f, 0.22f, 25.0f, 2.5f, 6.0f};
-    static constexpr AttackSpec SWORD_LEFT = {0.34f, 0.11f, 0.22f, 28.0f, 2.5f, 6.5f};
-    static constexpr AttackSpec SWORD_THRUST = {0.42f, 0.13f, 0.25f, 50.0f, 3.2f, 10.5f};
+    // Sword specs (deliberate, weighty swings)
+    static constexpr AttackSpec SWORD_RIGHT = {0.44f, 0.14f, 0.28f, 25.0f, 2.5f, 6.0f};
+    static constexpr AttackSpec SWORD_LEFT = {0.44f, 0.14f, 0.28f, 28.0f, 2.5f, 6.5f};
+    static constexpr AttackSpec SWORD_THRUST = {0.54f, 0.17f, 0.32f, 50.0f, 3.2f, 10.5f};
 
     // Battleaxe specs (slower, devastating cleave & knockback)
-    static constexpr AttackSpec AXE_RIGHT = {0.46f, 0.16f, 0.28f, 42.0f, 2.7f, 10.5f};
-    static constexpr AttackSpec AXE_LEFT = {0.46f, 0.16f, 0.28f, 46.0f, 2.7f, 11.5f};
-    static constexpr AttackSpec AXE_HEAVY = {0.56f, 0.20f, 0.34f, 68.0f, 3.0f, 15.0f};
+    static constexpr AttackSpec AXE_RIGHT = {0.60f, 0.21f, 0.36f, 42.0f, 2.7f, 10.5f};
+    static constexpr AttackSpec AXE_LEFT = {0.60f, 0.21f, 0.36f, 46.0f, 2.7f, 11.5f};
+    static constexpr AttackSpec AXE_HEAVY = {0.72f, 0.26f, 0.44f, 68.0f, 3.0f, 15.0f};
 
     // Ranged / magic specs
-    static constexpr AttackSpec CROSSBOW_SHOT = {0.52f, 0.01f, 0.08f, 40.0f, 30.0f, 5.5f};
-    static constexpr AttackSpec STAFF_CAST = {0.48f, 0.08f, 0.16f, 44.0f, 26.0f, 8.5f};
+    static constexpr AttackSpec CROSSBOW_SHOT = {0.68f, 0.02f, 0.10f, 40.0f, 30.0f, 5.5f};
+    static constexpr AttackSpec STAFF_CAST = {0.62f, 0.11f, 0.21f, 44.0f, 26.0f, 8.5f};
 
     if (type == WeaponType::Crossbow)
         return CROSSBOW_SHOT;
@@ -227,8 +227,8 @@ void UpdateWeaponBobbing(Weapon &weapon, bool isMoving, bool isSprinting, float 
 {
     if (isMoving && weapon.state != WeaponState::Blocking && !weapon.isAiming)
     {
-        float freq = isSprinting ? 13.0f : 10.0f;
-        float ampScale = isSprinting ? 1.35f : 1.0f;
+        float freq = isSprinting ? 9.8f : 7.6f;
+        float ampScale = isSprinting ? 1.25f : 0.92f;
         weapon.bobTimer += dt * freq;
         weapon.bobVertical = sinf(weapon.bobTimer) * 0.015f * ampScale;
         weapon.bobSide = sinf(weapon.bobTimer * 0.5f) * 0.012f * ampScale;
@@ -269,9 +269,9 @@ void ResetWeapon(Weapon &weapon)
     weapon.startPose = {};
 
     weapon.swingTimer = 0.0f;
-    weapon.swingDuration = 0.34f;
-    weapon.hitWindowStart = 0.11f;
-    weapon.hitWindowEnd = 0.22f;
+    weapon.swingDuration = 0.44f;
+    weapon.hitWindowStart = 0.14f;
+    weapon.hitWindowEnd = 0.28f;
     weapon.hitTriggered = false;
 
     weapon.comboIndex = 0;
@@ -380,9 +380,9 @@ bool StartWeaponRiposte(Weapon &weapon)
     weapon.comboIndex = 0;
     weapon.comboTimer = 0.0f;
 
-    weapon.swingDuration = (weapon.activeType == WeaponType::Battleaxe) ? 0.42f : 0.34f;
-    weapon.hitWindowStart = 0.08f;
-    weapon.hitWindowEnd = 0.22f;
+    weapon.swingDuration = (weapon.activeType == WeaponType::Battleaxe) ? 0.52f : 0.42f;
+    weapon.hitWindowStart = 0.11f;
+    weapon.hitWindowEnd = 0.28f;
 
     weapon.inParryDeflect = false;
     weapon.parryAnimTimer = 0.0f;

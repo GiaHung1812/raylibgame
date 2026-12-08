@@ -19,38 +19,67 @@ struct LightEntry
 void InitLightingSystem(LightingSystem &sys)
 {
     sys = {};
-    if (!FileExists("assets/shaders/world.vs") || !FileExists("assets/shaders/world.fs"))
-        return;
 
-    sys.shader = LoadShader("assets/shaders/world.vs", "assets/shaders/world.fs");
-    if (sys.shader.id == 0)
-        return;
+    if (FileExists("assets/shaders/world.vs") && FileExists("assets/shaders/world.fs"))
+    {
+        sys.shader = LoadShader("assets/shaders/world.vs", "assets/shaders/world.fs");
+        if (sys.shader.id != 0)
+        {
+            sys.shader.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocation(sys.shader, "matModel");
+            sys.shader.locs[SHADER_LOC_VECTOR_VIEW] = GetShaderLocation(sys.shader, "viewPos");
 
-    sys.shader.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocation(sys.shader, "matModel");
-    sys.shader.locs[SHADER_LOC_VECTOR_VIEW] = GetShaderLocation(sys.shader, "viewPos");
+            sys.locViewPos = sys.shader.locs[SHADER_LOC_VECTOR_VIEW];
+            sys.locAmbientColor = GetShaderLocation(sys.shader, "ambientColor");
+            sys.locAmbientStrength = GetShaderLocation(sys.shader, "ambientStrength");
+            sys.locSunDir = GetShaderLocation(sys.shader, "sunDir");
+            sys.locSunColor = GetShaderLocation(sys.shader, "sunColor");
+            sys.locSunIntensity = GetShaderLocation(sys.shader, "sunIntensity");
+            sys.locFogColor = GetShaderLocation(sys.shader, "fogColor");
+            sys.locFogDensity = GetShaderLocation(sys.shader, "fogDensity");
+            sys.locSurfaceDetail = GetShaderLocation(sys.shader, "surfaceDetail");
+            sys.locLightCount = GetShaderLocation(sys.shader, "lightCount");
+            sys.locLightPos = GetShaderLocation(sys.shader, "lightPos");
+            sys.locLightColor = GetShaderLocation(sys.shader, "lightColor");
+            sys.locLightRadius = GetShaderLocation(sys.shader, "lightRadius");
 
-    sys.locViewPos = sys.shader.locs[SHADER_LOC_VECTOR_VIEW];
-    sys.locAmbientColor = GetShaderLocation(sys.shader, "ambientColor");
-    sys.locAmbientStrength = GetShaderLocation(sys.shader, "ambientStrength");
-    sys.locSunDir = GetShaderLocation(sys.shader, "sunDir");
-    sys.locSunColor = GetShaderLocation(sys.shader, "sunColor");
-    sys.locSunIntensity = GetShaderLocation(sys.shader, "sunIntensity");
-    sys.locFogColor = GetShaderLocation(sys.shader, "fogColor");
-    sys.locFogDensity = GetShaderLocation(sys.shader, "fogDensity");
-    sys.locSurfaceDetail = GetShaderLocation(sys.shader, "surfaceDetail");
-    sys.locLightCount = GetShaderLocation(sys.shader, "lightCount");
-    sys.locLightPos = GetShaderLocation(sys.shader, "lightPos");
-    sys.locLightColor = GetShaderLocation(sys.shader, "lightColor");
-    sys.locLightRadius = GetShaderLocation(sys.shader, "lightRadius");
+            sys.ready = true;
+            SetLightingSurfaceDetail(sys, 1.0f);
+        }
+    }
 
-    sys.ready = true;
-    SetLightingSurfaceDetail(sys, 1.0f);
+    if (FileExists("assets/shaders/cutout.fs"))
+    {
+        sys.cutoutShader = LoadShader(nullptr, "assets/shaders/cutout.fs");
+        sys.cutoutReady = (sys.cutoutShader.id != 0);
+    }
+
+    if (FileExists("assets/shaders/portal.fs"))
+    {
+        sys.portalShader = LoadShader(nullptr, "assets/shaders/portal.fs");
+        if (sys.portalShader.id != 0)
+        {
+            sys.locPortalTime = GetShaderLocation(sys.portalShader, "u_time");
+            sys.locPortalColorA = GetShaderLocation(sys.portalShader, "u_colorA");
+            sys.locPortalColorB = GetShaderLocation(sys.portalShader, "u_colorB");
+            sys.portalReady = true;
+        }
+    }
+
+    Image whiteImg = GenImageColor(2, 2, WHITE);
+    sys.whiteTex = LoadTextureFromImage(whiteImg);
+    UnloadImage(whiteImg);
 }
 
 void UnloadLightingSystem(LightingSystem &sys)
 {
     if (sys.ready && sys.shader.id != 0)
         UnloadShader(sys.shader);
+    if (sys.cutoutReady && sys.cutoutShader.id != 0)
+        UnloadShader(sys.cutoutShader);
+    if (sys.portalReady && sys.portalShader.id != 0)
+        UnloadShader(sys.portalShader);
+    if (sys.whiteTex.id != 0)
+        UnloadTexture(sys.whiteTex);
     sys = {};
 }
 
@@ -75,6 +104,34 @@ void SetLightingSurfaceDetail(const LightingSystem &sys, float detail)
     if (!sys.ready || sys.locSurfaceDetail < 0)
         return;
     SetShaderValue(sys.shader, sys.locSurfaceDetail, &detail, SHADER_UNIFORM_FLOAT);
+}
+
+void SetPortalShaderUniforms(const LightingSystem &sys, float timeSec, bool isReturn)
+{
+    if (!sys.portalReady)
+        return;
+
+    float portalTime = timeSec * 0.72f;
+    if (sys.locPortalTime >= 0)
+        SetShaderValue(sys.portalShader, sys.locPortalTime, &portalTime, SHADER_UNIFORM_FLOAT);
+
+    // Forward portals glow deep ocean-blue -> arcane cyan; Return portals glow indigo -> violet
+    float colA[3] = {0.04f, 0.24f, 0.58f};
+    float colB[3] = {0.32f, 0.92f, 1.00f};
+    if (isReturn)
+    {
+        colA[0] = 0.24f;
+        colA[1] = 0.06f;
+        colA[2] = 0.48f;
+        colB[0] = 0.78f;
+        colB[1] = 0.42f;
+        colB[2] = 1.00f;
+    }
+
+    if (sys.locPortalColorA >= 0)
+        SetShaderValue(sys.portalShader, sys.locPortalColorA, colA, SHADER_UNIFORM_VEC3);
+    if (sys.locPortalColorB >= 0)
+        SetShaderValue(sys.portalShader, sys.locPortalColorB, colB, SHADER_UNIFORM_VEC3);
 }
 
 void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
@@ -174,10 +231,10 @@ void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
     {
         float pulse = 0.85f + 0.15f * sinf(timeSec * 3.5f);
         Vector3 lpos = {portal.position.x, 1.4f, portal.position.z};
-        lights.push_back({lpos,
-                          {0.26f * pulse, 0.78f * pulse, 1.0f * pulse},
-                          5.8f,
-                          Vector3DistanceSqr(lpos, camera.position)});
+        Vector3 pCol = portal.isReturn
+                           ? Vector3{0.68f * pulse, 0.30f * pulse, 1.0f * pulse}
+                           : Vector3{0.26f * pulse, 0.78f * pulse, 1.0f * pulse};
+        lights.push_back({lpos, pCol, 6.2f, Vector3DistanceSqr(lpos, camera.position)});
     }
 
     if (extraLights != nullptr)

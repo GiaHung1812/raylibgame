@@ -8,6 +8,7 @@
 #include "pathfinding.h"
 
 struct Player;
+struct LightingSystem;
 
 struct Door
 {
@@ -41,6 +42,7 @@ struct Portal
 {
     Vector3 position{};
     int targetZone = 0;
+    bool isReturn = false;
 };
 
 struct World
@@ -60,10 +62,16 @@ struct World
 
 void InitWorld(World &world);
 void DrawWorldLit(const World &world, const AtmosphereLighting &lighting, float timeSec, bool useShader);
-void DrawWorldEmissive(const World &world, const AtmosphereLighting &lighting, float timeSec, bool useShader);
+void DrawWorldGroundDecals(const World &world, float timeSec);
+void DrawWorldFlames(const World &world, const AtmosphereLighting &lighting, float timeSec, bool useShader);
+void DrawSinglePortalBillboard(const Portal &portal, const Camera3D &camera, float timeSec,
+                               const LightingSystem &lightingSys, const Texture2D *portalSheet = nullptr);
+void DrawWorldEmissive(const World &world, const AtmosphereLighting &lighting, const Camera3D &camera,
+                       float timeSec, bool useShader, const Texture2D *portalSheet = nullptr);
 bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSpawnPos);
 const Door *FindNearestClosedDoor(const World &world, Vector3 pos, float maxDist = 2.6f);
 bool TryOpenNearestDoor(World &world, Player &player, float maxDist = 2.6f);
+void SyncWorldDoorsToGrid(World &world);
 const Brazier *FindNearestUnlitBrazier(const World &world, Vector3 pos, float maxDist = 2.6f);
 bool TryLightNearestBrazier(World &world, Player &player, bool isRainingOutdoors = false, float maxDist = 2.6f);
 bool UpdateBraziers(World &world, float rainIntensity, float dt);

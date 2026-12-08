@@ -12,3 +12,6 @@ obj/
 build/
 bin/
 out/
+
+# Local save data
+savegame.dat

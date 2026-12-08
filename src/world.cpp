@@ -1,4 +1,5 @@
 #include "world.h"
+#include "lighting.h"
 #include "player.h"
 #include <raymath.h>
 #include <algorithm>
@@ -16,12 +17,16 @@ enum class MapTileKind
     PlayerSpawn,
     Skeleton,
     Goblin,
+    ShadowWraith,
+    Boss,
+    CursedGuard,
     LockedDoor,
     Brazier,
     KeyPickup,
     PotionPickup,
     FuelPickup,
-    Portal
+    Portal,
+    ReturnPortal
 };
 
 MapTileKind ClassifyMapPixel(Color c)
@@ -32,10 +37,18 @@ MapTileKind ClassifyMapPixel(Color c)
         return MapTileKind::Wall;
     if (c.g > 200 && c.r < 50 && c.b < 50)
         return MapTileKind::PlayerSpawn;
+    if (c.r > 210 && c.g < 50 && c.b >= 75 && c.b <= 150)
+        return MapTileKind::Boss;
     if (c.r > 200 && c.g < 50 && c.b < 50)
         return MapTileKind::Skeleton;
     if (c.b > 200 && c.r < 50 && c.g < 50)
         return MapTileKind::Goblin;
+    if (c.r >= 110 && c.r <= 185 && c.g < 45 && c.b > 210)
+        return MapTileKind::ShadowWraith;
+    if (c.r >= 50 && c.r <= 100 && c.g >= 115 && c.g <= 175 && c.b > 220)
+        return MapTileKind::CursedGuard;
+    if (c.r >= 90 && c.r <= 165 && c.g >= 50 && c.g <= 120 && c.b > 210)
+        return MapTileKind::ReturnPortal;
     if (c.r > 200 && c.g >= 50 && c.g <= 90 && c.b < 50)
         return MapTileKind::Brazier;
     if (c.r > 200 && c.g > 90 && c.g < 185 && c.b < 60)
@@ -281,6 +294,30 @@ bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSp
                 break;
             }
 
+            case MapTileKind::ShadowWraith:
+            {
+                Enemy enemy;
+                InitEnemy(enemy, tilePos, EnemyType::ShadowWraith);
+                world.enemies.push_back(enemy);
+                break;
+            }
+
+            case MapTileKind::Boss:
+            {
+                Enemy enemy;
+                InitEnemy(enemy, tilePos, EnemyType::Boss);
+                world.enemies.push_back(enemy);
+                break;
+            }
+
+            case MapTileKind::CursedGuard:
+            {
+                Enemy enemy;
+                InitEnemy(enemy, tilePos, EnemyType::CursedGuard);
+                world.enemies.push_back(enemy);
+                break;
+            }
+
             case MapTileKind::LockedDoor:
             {
                 Door door;
@@ -322,6 +359,16 @@ bool LoadDungeonFromImage(World &world, const char *imagePath, Vector3 &playerSp
             {
                 Portal portal;
                 portal.position = tilePos;
+                portal.isReturn = false;
+                world.portals.push_back(portal);
+                break;
+            }
+
+            case MapTileKind::ReturnPortal:
+            {
+                Portal portal;
+                portal.position = tilePos;
+                portal.isReturn = true;
                 world.portals.push_back(portal);
                 break;
             }
@@ -355,6 +402,13 @@ bool TryOpenNearestDoor(World &world, Player &player, float maxDist)
     SetTileWalkable(world.navGrid, door.gridX, door.gridY, true);
     RefreshWorldObstacles(world);
     return true;
+}
+
+void SyncWorldDoorsToGrid(World &world)
+{
+    for (const auto &door : world.doors)
+        SetTileWalkable(world.navGrid, door.gridX, door.gridY, door.isOpen);
+    RefreshWorldObstacles(world);
 }
 
 const Brazier *FindNearestUnlitBrazier(const World &world, Vector3 pos, float maxDist)
@@ -577,16 +631,106 @@ void DrawWorldLit(const World &world, const AtmosphereLighting &lighting, float 
         DrawBrazierPedestal(brazier, lighting, useShader);
 }
 
-void DrawWorldEmissive(const World &world, const AtmosphereLighting &lighting, float timeSec, bool useShader)
+void DrawWorldGroundDecals(const World &world, float timeSec)
+{
+    // Subtle dark base shadow beneath each Brazier pedestal
+    for (const auto &brazier : world.braziers)
+    {
+        DrawCylinder({brazier.position.x, 0.006f, brazier.position.z}, 0.68f, 0.72f, 0.005f, 14,
+                     Fade(BLACK, 0.28f));
+    }
+
+    // Soft shadow dot beneath floating pickups so they anchor visually to the floor
+    for (const auto &pickup : world.pickups)
+    {
+        if (pickup.collected)
+            continue;
+        DrawCylinder({pickup.position.x, 0.008f, pickup.position.z}, 0.22f, 0.24f, 0.005f, 10,
+                     Fade(BLACK, 0.30f));
+    }
+
+    // Portal base shadow + pulsing arcane rune pool on the floor
+    for (const auto &portal : world.portals)
+    {
+        float pulse = 0.85f + 0.15f * sinf(timeSec * 3.6f);
+        Color glowCol = portal.isReturn ? Color{155, 85, 255, 255} : Color{55, 210, 255, 255};
+        DrawCylinder({portal.position.x, 0.007f, portal.position.z}, 1.25f, 1.32f, 0.005f, 20,
+                     Fade(BLACK, 0.36f));
+        DrawCylinder({portal.position.x, 0.011f, portal.position.z}, 1.05f * pulse, 1.12f * pulse, 0.005f, 20,
+                     Fade(glowCol, 0.22f * pulse));
+        DrawCylinder({portal.position.x, 0.014f, portal.position.z}, 0.56f * pulse, 0.62f * pulse, 0.005f, 16,
+                     Fade(WHITE, 0.20f * pulse));
+    }
+}
+
+void DrawWorldFlames(const World &world, const AtmosphereLighting &lighting, float timeSec, bool useShader)
 {
     for (const auto &brazier : world.braziers)
         DrawBrazierFlame(brazier, lighting, timeSec, useShader);
+}
 
-    for (const auto &portal : world.portals)
+void DrawSinglePortalBillboard(const Portal &portal, const Camera3D &camera, float timeSec,
+                               const LightingSystem &lightingSys, const Texture2D *portalSheet)
+{
+    const bool hasPortalSprite = (portalSheet != nullptr && portalSheet->id != 0);
+    const bool hasPortalShader = (lightingSys.portalReady && lightingSys.whiteTex.id != 0);
+
+    Vector3 toCam = {camera.position.x - portal.position.x, 0.0f, camera.position.z - portal.position.z};
+    if (Vector3LengthSqr(toCam) > 0.0001f)
+        toCam = Vector3Normalize(toCam);
+    else
+        toCam = {0.0f, 0.0f, 1.0f};
+
+    // 1. Pixel-art carved stone archway (alpha-cutout shader removes transparent box artifacts)
+    if (hasPortalSprite)
+    {
+        const int runeFrame = static_cast<int>(timeSec * 4.0f) % 4;
+        Rectangle src = {static_cast<float>(runeFrame) * 200.0f,
+                         portal.isReturn ? 200.0f : 0.0f,
+                         200.0f, 200.0f};
+        Vector3 archPos = {portal.position.x, 1.40f, portal.position.z};
+
+        if (lightingSys.cutoutReady)
+            BeginShaderMode(lightingSys.cutoutShader);
+        DrawBillboardRec(camera, *portalSheet, src, archPos, {2.80f, 2.80f}, WHITE);
+        if (lightingSys.cutoutReady)
+            EndShaderMode();
+    }
+
+    // 2. Smooth 60fps swirling arcane vortex rendered cleanly inside the stone arch
+    if (hasPortalShader)
+    {
+        SetPortalShaderUniforms(lightingSys, timeSec, portal.isReturn);
+        Vector2 vortexSize = hasPortalSprite ? Vector2{1.34f, 1.94f} : Vector2{1.90f, 2.45f};
+        float vortexY = hasPortalSprite ? 1.24f : 1.35f;
+        Vector3 vortexPos = {
+            portal.position.x + toCam.x * 0.04f,
+            vortexY,
+            portal.position.z + toCam.z * 0.04f};
+        Rectangle fullRect = {0.0f, 0.0f,
+                              static_cast<float>(lightingSys.whiteTex.width),
+                              static_cast<float>(lightingSys.whiteTex.height)};
+
+        BeginShaderMode(lightingSys.portalShader);
+        DrawBillboardRec(camera, lightingSys.whiteTex, fullRect, vortexPos, vortexSize, WHITE);
+        EndShaderMode();
+    }
+    else if (!hasPortalSprite)
     {
         Vector3 pos = {portal.position.x, 1.1f, portal.position.z};
         float pulse = 0.58f + 0.14f * sinf(timeSec * 3.5f);
-        DrawCube(pos, 0.9f, 2.2f, 0.9f, Fade(SKYBLUE, pulse));
+        Color col = portal.isReturn ? Color{155, 95, 255, 255} : SKYBLUE;
+        DrawCube(pos, 0.9f, 2.2f, 0.9f, Fade(col, pulse));
         DrawCubeWires(pos, 0.9f, 2.2f, 0.9f, WHITE);
     }
+}
+
+void DrawWorldEmissive(const World &world, const AtmosphereLighting &lighting, const Camera3D &camera,
+                       float timeSec, bool useShader, const Texture2D *portalSheet)
+{
+    DrawWorldFlames(world, lighting, timeSec, useShader);
+
+    LightingSystem fallbackSys{};
+    for (const auto &portal : world.portals)
+        DrawSinglePortalBillboard(portal, camera, timeSec, fallbackSys, portalSheet);
 }

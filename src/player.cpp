@@ -13,14 +13,17 @@ void InitPlayer(Player &player, Vector3 startPos)
 {
     player.position = startPos;
     player.velocity = {0.0f, 0.0f, 0.0f};
-    player.moveSpeed = 3.8f;
-    player.sprintSpeed = 5.6f;
+    player.moveSpeed = 3.7f;
+    player.sprintSpeed = 5.4f;
     player.maxHealth = 100.0f;
     player.health = player.maxHealth;
     player.maxMana = 100.0f;
     player.mana = player.maxMana;
     player.meleeUpgradeLevel = 0;
     player.staffUpgradeLevel = 0;
+    player.vitalityUpgradeLevel = 0;
+    player.armorUpgradeLevel = 0;
+    player.hasEmberStaff = false;
     player.eyeHeight = 1.6f;
     player.colliderSize = {0.5f, 1.8f, 0.5f};
     player.isGrounded = false;
@@ -32,11 +35,41 @@ void InitPlayer(Player &player, Vector3 startPos)
     player.damageFlashTimer = 0.0f;
     player.blockFlashTimer = 0.0f;
     player.parryFlashTimer = 0.0f;
+    player.dodgeTimer = 0.0f;
+    player.dodgeInvulnTimer = 0.0f;
+    player.dodgeCooldown = 0.0f;
+    player.dodgeDir = {0.0f, 0.0f, 0.0f};
     player.inventory.clear();
 }
 
+bool TryStartPlayerDodge(Player &player, Vector3 moveDirection, Vector3 camForward)
+{
+    if (player.health <= 0.0f || player.dodgeCooldown > 0.0f || player.dodgeTimer > 0.0f)
+        return false;
+
+    Vector3 dir = {moveDirection.x, 0.0f, moveDirection.z};
+    if (Vector3LengthSqr(dir) > 0.0001f)
+    {
+        dir = Vector3Normalize(dir);
+    }
+    else
+    {
+        // No directional key pressed: crisp Souls backstep away from camera facing
+        Vector3 back = {-camForward.x, 0.0f, -camForward.z};
+        dir = (Vector3LengthSqr(back) > 0.0001f) ? Vector3Normalize(back) : Vector3{0.0f, 0.0f, 1.0f};
+    }
+
+    player.dodgeDir = dir;
+    player.dodgeTimer = 0.22f;
+    player.dodgeInvulnTimer = 0.26f;
+    player.dodgeCooldown = 1.15f;
+    player.isBlocking = false;
+    player.parryTimer = 0.0f;
+    return true;
+}
+
 void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool sprintHeld,
-                  float deltaTime, const std::vector<AABB> &obstacles)
+                  float deltaTime, const std::vector<AABB> &obstacles, float groundY)
 {
     if (player.damageFlashTimer > 0.0f)
         player.damageFlashTimer = fmaxf(0.0f, player.damageFlashTimer - deltaTime);
@@ -46,6 +79,12 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool 
         player.parryFlashTimer = fmaxf(0.0f, player.parryFlashTimer - deltaTime);
     if (player.parryTimer > 0.0f)
         player.parryTimer = fmaxf(0.0f, player.parryTimer - deltaTime);
+    if (player.dodgeTimer > 0.0f)
+        player.dodgeTimer = fmaxf(0.0f, player.dodgeTimer - deltaTime);
+    if (player.dodgeInvulnTimer > 0.0f)
+        player.dodgeInvulnTimer = fmaxf(0.0f, player.dodgeInvulnTimer - deltaTime);
+    if (player.dodgeCooldown > 0.0f)
+        player.dodgeCooldown = fmaxf(0.0f, player.dodgeCooldown - deltaTime);
 
     if (player.mana < player.maxMana)
         player.mana = fminf(player.maxMana, player.mana + MANA_REGEN_RATE * deltaTime);
@@ -59,13 +98,22 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool 
 
     float currentSpeed = player.moveSpeed;
     if (player.isBlocking)
-        currentSpeed = player.moveSpeed * 0.65f;
+        currentSpeed = player.moveSpeed * 0.62f;
     else if (player.isSprinting)
         currentSpeed = player.sprintSpeed;
 
-    // Calculate horizontal velocity
-    player.velocity.x = moveDirection.x * currentSpeed;
-    player.velocity.z = moveDirection.z * currentSpeed;
+    // Calculate horizontal velocity (Quickstep Dodge overrides movement briefly with burst impulse)
+    if (player.dodgeTimer > 0.0f)
+    {
+        constexpr float DODGE_SPEED = 10.8f;
+        player.velocity.x = player.dodgeDir.x * DODGE_SPEED;
+        player.velocity.z = player.dodgeDir.z * DODGE_SPEED;
+    }
+    else
+    {
+        player.velocity.x = moveDirection.x * currentSpeed;
+        player.velocity.z = moveDirection.z * currentSpeed;
+    }
 
     // Apply jump impulse when on ground
     if (jumpPressed && player.isGrounded)
@@ -105,10 +153,17 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool 
         player.velocity.y = 0.0f;
     }
 
-    // Ground plane fallback (Y = 0)
-    if (player.position.y <= 0.0f)
+    // Rolling 3D terrain ground plane height (smooth slope walking!)
+    if (player.position.y <= groundY)
     {
-        player.position.y = 0.0f;
+        player.position.y = groundY;
+        player.velocity.y = 0.0f;
+        player.isGrounded = true;
+    }
+    else if (player.isGrounded && (player.position.y - groundY) < 0.35f && player.velocity.y <= 0.0f)
+    {
+        // Stick smoothly when walking downhill on rolling terrain
+        player.position.y = groundY;
         player.velocity.y = 0.0f;
         player.isGrounded = true;
     }
@@ -138,6 +193,10 @@ DamageResult DamagePlayer(Player &player, float damage, Vector3 sourcePos)
     if (damage <= 0.0f || player.health <= 0.0f)
         return DamageResult::Ignored;
 
+    // Quickstep Dodge i-frames: completely evade incoming strikes
+    if (player.dodgeInvulnTimer > 0.0f)
+        return DamageResult::Dodged;
+
     // Perfect Parry: zero damage
     if (player.isBlocking && player.parryTimer > 0.0f)
     {
@@ -146,15 +205,16 @@ DamageResult DamagePlayer(Player &player, float damage, Vector3 sourcePos)
         return DamageResult::Parried;
     }
 
-    // Standard Block: absorbs 75% damage
+    // Standard Block: absorbs 75% damage (after Iron Ward armor reduction)
+    float effectiveDamage = damage * GetArmorDamageMultiplier(player);
     if (player.isBlocking)
     {
-        player.health = fmaxf(0.0f, player.health - damage * 0.25f);
+        player.health = fmaxf(0.0f, player.health - effectiveDamage * 0.25f);
         player.blockFlashTimer = 0.22f;
         return DamageResult::Blocked;
     }
 
-    player.health = fmaxf(0.0f, player.health - damage);
+    player.health = fmaxf(0.0f, player.health - effectiveDamage);
     player.damageFlashTimer = 0.25f;
     return DamageResult::Hit;
 }
@@ -190,17 +250,23 @@ bool RestoreMana(Player &player, float amount)
 
 float GetMeleeDamageMultiplier(const Player &player)
 {
-    return 1.0f + static_cast<float>(player.meleeUpgradeLevel) * 0.15f;
+    return 1.0f + static_cast<float>(player.meleeUpgradeLevel) * 0.18f;
 }
 
 float GetStaffDamageMultiplier(const Player &player)
 {
-    return 1.0f + static_cast<float>(player.staffUpgradeLevel) * 0.15f;
+    return 1.0f + static_cast<float>(player.staffUpgradeLevel) * 0.20f;
+}
+
+float GetArmorDamageMultiplier(const Player &player)
+{
+    return Clamp(1.0f - static_cast<float>(player.armorUpgradeLevel) * 0.10f, 0.55f, 1.0f);
 }
 
 Vector3 GetPlayerEyePosition(const Player &player)
 {
-    return {player.position.x, player.position.y + player.eyeHeight + player.bobOffset, player.position.z};
+    float dodgeDip = (player.dodgeTimer > 0.0f) ? (-0.15f * (player.dodgeTimer / 0.22f)) : 0.0f;
+    return {player.position.x, player.position.y + player.eyeHeight + player.bobOffset + dodgeDip, player.position.z};
 }
 
 AABB GetPlayerAABB(const Player &player)

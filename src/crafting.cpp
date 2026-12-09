@@ -3,33 +3,20 @@
 
 namespace
 {
-constexpr int MAX_UPGRADE_LEVEL = 5;
-
-constexpr std::array<CraftRecipe, 6> RECIPES = {{
-    {"Health Potion (+1)", "1 Fang + 10 Gold",
-     {ItemType::Fang, 1}, {ItemType::Gold, 10}, {ItemType::Gold, 0}},
-    {"Mana Potion (+1)", "1 Bone + 10 Gold",
-     {ItemType::Bone, 1}, {ItemType::Gold, 10}, {ItemType::Gold, 0}},
-    {"Brazier Fuel (+2)", "1 Fang + 5 Gold",
-     {ItemType::Fang, 1}, {ItemType::Gold, 5}, {ItemType::Gold, 0}},
-    {"Crossbow Bolts (+6)", "1 Bone + 5 Gold",
-     {ItemType::Bone, 1}, {ItemType::Gold, 5}, {ItemType::Gold, 0}},
-    {"Hone Melee (+15% DMG)", "2 Bones + 2 Fangs + 25 Gold",
-     {ItemType::Bone, 2}, {ItemType::Fang, 2}, {ItemType::Gold, 25}},
-    {"Attune Staff (+15% & +20 MP)", "2 Bones + 1 Fuel + 25 Gold",
-     {ItemType::Bone, 2}, {ItemType::Fuel, 1}, {ItemType::Gold, 25}},
+constexpr std::array<CraftRecipe, 7> RECIPES = {{
+    {"Health Flask (+1)", "Restores 38 HP [H]", 0},
+    {"Mana Flask (+1)", "Restores 55 MP [J]", 0},
+    {"Brazier Fuel (+1)", "Kindles 1 Brazier [E]", 0},
+    {"Temper Ashen Blade", "+18% Longsword DMG", 5},
+    {"Kindle Ember Staff", "+20% Fireball DMG & +15 MP", 5},
+    {"Vow of Vitality", "+20 Max HP & Full Heal", 5},
+    {"Iron Ward", "-10% All Damage Taken", 4},
 }};
 
-bool HasCost(const Player &player, const CraftCost &c)
-{
-    return c.amount <= 0 || GetItemCount(player, c.type) >= c.amount;
-}
-
-void SpendCost(Player &player, const CraftCost &c)
-{
-    if (c.amount > 0)
-        player.inventory[c.type] -= c.amount;
-}
+constexpr std::array<int, 5> BLADE_COSTS = {60, 115, 185, 280, 400};
+constexpr std::array<int, 5> STAFF_COSTS = {60, 115, 185, 280, 400};
+constexpr std::array<int, 5> VITALITY_COSTS = {55, 105, 170, 255, 360};
+constexpr std::array<int, 4> ARMOR_COSTS = {70, 135, 220, 330};
 } // namespace
 
 int GetCraftRecipeCount()
@@ -44,22 +31,72 @@ const CraftRecipe &GetCraftRecipe(int index)
     return RECIPES[static_cast<size_t>(index)];
 }
 
+int GetCraftRecipeLevel(const Player &player, int index)
+{
+    switch (index)
+    {
+    case 3:
+        return player.meleeUpgradeLevel;
+    case 4:
+        return player.staffUpgradeLevel;
+    case 5:
+        return player.vitalityUpgradeLevel;
+    case 6:
+        return player.armorUpgradeLevel;
+    default:
+        return 0;
+    }
+}
+
+int GetCraftRecipeGoldCost(const Player &player, int index)
+{
+    switch (index)
+    {
+    case 0:
+        return 35; // Health Flask
+    case 1:
+        return 30; // Mana Flask
+    case 2:
+        return 25; // Brazier Fuel
+    case 3:
+    {
+        int lv = player.meleeUpgradeLevel;
+        return (lv >= 0 && lv < static_cast<int>(BLADE_COSTS.size())) ? BLADE_COSTS[static_cast<size_t>(lv)] : 0;
+    }
+    case 4:
+    {
+        int lv = player.staffUpgradeLevel;
+        return (lv >= 0 && lv < static_cast<int>(STAFF_COSTS.size())) ? STAFF_COSTS[static_cast<size_t>(lv)] : 0;
+    }
+    case 5:
+    {
+        int lv = player.vitalityUpgradeLevel;
+        return (lv >= 0 && lv < static_cast<int>(VITALITY_COSTS.size())) ? VITALITY_COSTS[static_cast<size_t>(lv)] : 0;
+    }
+    case 6:
+    {
+        int lv = player.armorUpgradeLevel;
+        return (lv >= 0 && lv < static_cast<int>(ARMOR_COSTS.size())) ? ARMOR_COSTS[static_cast<size_t>(lv)] : 0;
+    }
+    default:
+        return 0;
+    }
+}
+
 bool IsCraftRecipeMaxed(const Player &player, int index)
 {
-    if (index == 4)
-        return player.meleeUpgradeLevel >= MAX_UPGRADE_LEVEL;
-    if (index == 5)
-        return player.staffUpgradeLevel >= MAX_UPGRADE_LEVEL;
-    return false;
+    if (index < 0 || index >= GetCraftRecipeCount())
+        return true;
+    int maxLv = RECIPES[static_cast<size_t>(index)].maxLevel;
+    return (maxLv > 0) && (GetCraftRecipeLevel(player, index) >= maxLv);
 }
 
 bool CanCraftRecipe(const Player &player, int index)
 {
     if (index < 0 || index >= GetCraftRecipeCount() || IsCraftRecipeMaxed(player, index))
         return false;
-
-    const CraftRecipe &r = RECIPES[static_cast<size_t>(index)];
-    return HasCost(player, r.cost1) && HasCost(player, r.cost2) && HasCost(player, r.cost3);
+    int goldCost = GetCraftRecipeGoldCost(player, index);
+    return goldCost > 0 && GetItemCount(player, ItemType::Gold) >= goldCost;
 }
 
 bool TryCraftRecipe(Player &player, int index)
@@ -67,10 +104,8 @@ bool TryCraftRecipe(Player &player, int index)
     if (!CanCraftRecipe(player, index))
         return false;
 
-    const CraftRecipe &r = RECIPES[static_cast<size_t>(index)];
-    SpendCost(player, r.cost1);
-    SpendCost(player, r.cost2);
-    SpendCost(player, r.cost3);
+    int goldCost = GetCraftRecipeGoldCost(player, index);
+    player.inventory[ItemType::Gold] -= goldCost;
 
     switch (index)
     {
@@ -81,18 +116,23 @@ bool TryCraftRecipe(Player &player, int index)
         player.inventory[ItemType::ManaPotion] += 1;
         break;
     case 2:
-        player.inventory[ItemType::Fuel] += 2;
+        player.inventory[ItemType::Fuel] += 1;
         break;
     case 3:
-        player.inventory[ItemType::Bolt] += 6;
-        break;
-    case 4:
         player.meleeUpgradeLevel++;
         break;
-    case 5:
+    case 4:
         player.staffUpgradeLevel++;
-        player.maxMana += 20.0f;
+        player.maxMana += 15.0f;
         player.mana = player.maxMana;
+        break;
+    case 5:
+        player.vitalityUpgradeLevel++;
+        player.maxHealth += 20.0f;
+        player.health = player.maxHealth;
+        break;
+    case 6:
+        player.armorUpgradeLevel++;
         break;
     default:
         break;

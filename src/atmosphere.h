@@ -65,3 +65,4 @@ AtmosphereLighting ComputeAtmosphereLighting(const WorldClock &clock, const Weat
                                              Color baseSkyColor, bool isOutdoor);
 Color ApplyAmbientLighting(Color baseColor, const AtmosphereLighting &lighting, float fireBoost = 0.0f);
 void DrawWeather3D(const WeatherState &weather, Vector3 playerPos, bool isOutdoor);
+void DrawAtmosphericMotes(Vector3 playerPos, int zoneStyle, float timeSec, bool isNight);

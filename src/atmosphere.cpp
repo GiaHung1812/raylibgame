@@ -243,3 +243,75 @@ void DrawWeather3D(const WeatherState &weather, Vector3 playerPos, bool isOutdoo
         DrawLine3D(top, bottom, rainColor);
     }
 }
+
+void DrawAtmosphericMotes(Vector3 playerPos, int zoneStyle, float timeSec, bool isNight)
+{
+    constexpr int MOTE_COUNT = 56;
+    constexpr float SPAN = 18.0f;
+
+    for (int i = 0; i < MOTE_COUNT; ++i)
+    {
+        float fi = static_cast<float>(i);
+        float hx = fmodf(sinf(fi * 12.9898f) * 43758.5453f, 1.0f);
+        float hz = fmodf(sinf(fi * 78.233f) * 24634.6345f, 1.0f);
+        float hy = fmodf(sinf(fi * 39.425f) * 18421.1234f, 1.0f);
+        if (hx < 0.0f)
+            hx += 1.0f;
+        if (hz < 0.0f)
+            hz += 1.0f;
+        if (hy < 0.0f)
+            hy += 1.0f;
+
+        // World-anchored repeating cell around player so motes drift naturally as you walk
+        float cellX = floorf(playerPos.x / SPAN) * SPAN + (hx - 0.5f) * SPAN;
+        float cellZ = floorf(playerPos.z / SPAN) * SPAN + (hz - 0.5f) * SPAN;
+        if (cellX - playerPos.x > SPAN * 0.5f)
+            cellX -= SPAN;
+        else if (cellX - playerPos.x < -SPAN * 0.5f)
+            cellX += SPAN;
+        if (cellZ - playerPos.z > SPAN * 0.5f)
+            cellZ -= SPAN;
+        else if (cellZ - playerPos.z < -SPAN * 0.5f)
+            cellZ += SPAN;
+
+        float driftX = sinf(timeSec * (0.45f + hy * 0.4f) + fi * 1.7f) * 0.55f;
+        float driftZ = cosf(timeSec * (0.40f + hx * 0.4f) + fi * 2.1f) * 0.55f;
+        float y = 0.35f + hy * 3.65f;
+        float sz = 0.032f;
+        Color col = Fade(Color{195, 200, 215, 255}, 0.40f);
+
+        if (zoneStyle == 1)
+        {
+            // Mire Woods: bobbing glowing pale-green/gold fireflies!
+            y = 0.55f + hy * 2.4f + sinf(timeSec * 1.8f + fi) * 0.35f;
+            float glow = 0.45f + 0.55f * sinf(timeSec * 3.4f + fi * 2.3f);
+            col = Fade(Color{155, 245, 130, 255}, (isNight ? 0.85f : 0.48f) * glow);
+            sz = 0.045f;
+        }
+        else if (zoneStyle == 2)
+        {
+            // Abandoned Mine: rising orange-amber ash embers
+            y = fmodf(hy * 4.2f + timeSec * (0.35f + hx * 0.25f), 4.2f) + 0.15f;
+            float fade = sinf(Clamp(y / 4.2f, 0.0f, 1.0f) * PI);
+            col = Fade(Color{255, 135, 55, 255}, 0.65f * fade);
+            sz = 0.036f;
+        }
+        else if (zoneStyle == 3)
+        {
+            // Old Lighthouse: drifting cold sea-spray mist motes
+            driftX += fmodf(timeSec * 1.1f + fi, 3.0f) - 1.5f;
+            y = 0.4f + hy * 3.8f + sinf(timeSec * 1.1f + fi) * 0.25f;
+            col = Fade(Color{185, 215, 235, 255}, 0.36f);
+            sz = 0.042f;
+        }
+        else
+        {
+            // Sunken Crypt: drifting pale subterranean dust
+            y = 0.35f + fmodf(hy * 3.8f + sinf(timeSec * 0.5f + fi) * 0.25f + 3.8f, 3.8f);
+            col = Fade(Color{205, 205, 218, 255}, 0.34f);
+            sz = 0.030f;
+        }
+
+        DrawCube({cellX + driftX, y, cellZ + driftZ}, sz, sz, sz, col);
+    }
+}

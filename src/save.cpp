@@ -1,5 +1,6 @@
 #include "save.h"
 #include "game.h"
+#include <raymath.h>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -24,11 +25,24 @@ bool SaveGameState(const Game &game, const char *path)
         << " " << game.player.health << " " << game.player.maxHealth
         << " " << game.player.mana << " " << game.player.maxMana
         << " " << game.player.meleeUpgradeLevel << " " << game.player.staffUpgradeLevel
-        << " " << static_cast<int>(game.weapon.activeType) << "\n";
+        << " " << static_cast<int>(game.weapon.activeType)
+        << " " << game.player.vitalityUpgradeLevel << " " << game.player.armorUpgradeLevel
+        << " " << (game.player.hasEmberStaff ? 1 : 0) << "\n";
 
     out << "INVENTORY " << game.player.inventory.size();
     for (const auto &kv : game.player.inventory)
         out << " " << static_cast<int>(kv.first) << " " << kv.second;
+    out << "\n";
+
+    out << "BLOODSTAIN " << (game.droppedGold.active ? 1 : 0) << " " << game.droppedGold.zoneIndex << " "
+        << game.droppedGold.position.x << " " << game.droppedGold.position.z << " " << game.droppedGold.amount << "\n";
+
+    out << "RUN_STATS " << game.totalKills << " " << game.deathCount << " " << game.secretsFound << "\n";
+    out << "NG_PLUS " << game.ngPlusLevel << " " << game.highestZoneReached << "\n";
+    out << "SETTINGS " << game.mouseSensitivity << " " << game.audio.masterVolume << " " << game.visualMode << "\n";
+    out << "LORE_CODEX";
+    for (size_t i = 0; i < LORE_ENTRY_COUNT; ++i)
+        out << " " << (game.loreDiscovered[i] ? 1 : 0);
     out << "\n";
 
     for (size_t zi = 0; zi < game.zones.size(); ++zi)
@@ -49,13 +63,28 @@ bool SaveGameState(const Game &game, const char *path)
             out << " " << (b.isLit ? 1 : 0) << " " << b.flameStrength;
         out << "\n";
 
+        out << "CHESTS " << z.world.chests.size();
+        for (const auto &c : z.world.chests)
+            out << " " << c.position.x << " " << c.position.z << " " << (c.isOpen ? 1 : 0) << " " << (c.isSecret ? 1 : 0);
+        out << "\n";
+
+        out << "SECRETS " << z.world.secretWalls.size();
+        for (const auto &sw : z.world.secretWalls)
+            out << " " << (sw.isBroken ? 1 : 0) << " " << sw.hp;
+        out << "\n";
+
+        out << "LORE " << z.world.loreTablets.size();
+        for (const auto &tab : z.world.loreTablets)
+            out << " " << (tab.isRead ? 1 : 0);
+        out << "\n";
+
         out << "ENEMIES " << z.world.enemies.size() << "\n";
         for (const auto &e : z.world.enemies)
         {
             if (e.state == EnemyState::Dead)
                 continue;
             out << "E " << static_cast<int>(e.type) << " " << e.position.x << " " << e.position.y << " "
-                << e.position.z << " " << e.health << " " << e.bossPhase << "\n";
+                << e.position.z << " " << e.health << " " << e.bossPhase << " " << (e.isElite ? 1 : 0) << "\n";
         }
         out << "END_ENEMIES\n";
 
@@ -120,12 +149,18 @@ bool LoadGameState(Game &game, const char *path)
                 Vector3 pos{};
                 float hp = 100.0f;
                 int phase = 1;
+                int eliteFlag = 0;
                 if (ss >> typeInt >> pos.x >> pos.y >> pos.z >> hp >> phase)
                 {
+                    ss >> eliteFlag;
                     if (typeInt >= 0 && typeInt < static_cast<int>(EnemyType::Count))
                     {
                         Enemy enemy;
                         InitEnemy(enemy, pos, static_cast<EnemyType>(typeInt));
+                        if (eliteFlag != 0)
+                            PromoteEnemyToElite(enemy);
+                        if (game.ngPlusLevel > 0)
+                            ApplyEnemyNgPlusScaling(enemy, game.ngPlusLevel);
                         enemy.health = hp;
                         enemy.bossPhase = phase;
                         game.zones[static_cast<size_t>(activeLoadZone)].world.enemies.push_back(enemy);
@@ -168,9 +203,12 @@ bool LoadGameState(Game &game, const char *path)
         }
         else if (tag == "PLAYER")
         {
+            int hasStaffFlag = 0;
             ss >> savedPos.x >> savedPos.y >> savedPos.z >> game.player.health >> game.player.maxHealth >>
                 game.player.mana >> game.player.maxMana >> game.player.meleeUpgradeLevel >>
                 game.player.staffUpgradeLevel >> savedWeapon;
+            ss >> game.player.vitalityUpgradeLevel >> game.player.armorUpgradeLevel >> hasStaffFlag;
+            game.player.hasEmberStaff = (hasStaffFlag != 0);
         }
         else if (tag == "INVENTORY")
         {
@@ -183,6 +221,44 @@ bool LoadGameState(Game &game, const char *path)
                 int val = 0;
                 if (ss >> key >> val)
                     game.player.inventory[static_cast<ItemType>(key)] = val;
+            }
+        }
+        else if (tag == "BLOODSTAIN")
+        {
+            int act = 0;
+            ss >> act >> game.droppedGold.zoneIndex >> game.droppedGold.position.x >> game.droppedGold.position.z >>
+                game.droppedGold.amount;
+            game.droppedGold.position.y = 0.0f;
+            game.droppedGold.active = (act != 0 && game.droppedGold.amount > 0);
+        }
+        else if (tag == "RUN_STATS")
+        {
+            ss >> game.totalKills >> game.deathCount >> game.secretsFound;
+        }
+        else if (tag == "NG_PLUS")
+        {
+            ss >> game.ngPlusLevel >> game.highestZoneReached;
+        }
+        else if (tag == "SETTINGS")
+        {
+            float sens = 0.0025f;
+            float vol = 0.85f;
+            int visMode = game.visualMode;
+            if (ss >> sens >> vol)
+            {
+                ss >> visMode;
+                game.mouseSensitivity = Clamp(sens, 0.0008f, 0.0080f);
+                SetAudioMasterVolume(game.audio, vol);
+                game.visualMode = (visMode < 0 || visMode > 2) ? 0 : visMode;
+            }
+        }
+        else if (tag == "LORE_CODEX")
+        {
+            for (size_t i = 0; i < LORE_ENTRY_COUNT; ++i)
+            {
+                int flag = 0;
+                if (ss >> flag)
+                    game.loreDiscovered[i] = (flag != 0);
             }
         }
         else if (tag == "ZONE")
@@ -232,6 +308,57 @@ bool LoadGameState(Game &game, const char *path)
                 }
             }
         }
+        else if (tag == "CHESTS" && activeLoadZone >= 0)
+        {
+            World &w = game.zones[static_cast<size_t>(activeLoadZone)].world;
+            w.chests.clear();
+            size_t count = 0;
+            ss >> count;
+            for (size_t i = 0; i < count; ++i)
+            {
+                float cx = 0.0f, cz = 0.0f;
+                int openInt = 0, secretInt = 0;
+                if (ss >> cx >> cz >> openInt >> secretInt)
+                    w.chests.push_back({{cx, 0.0f, cz}, openInt != 0, secretInt != 0});
+            }
+        }
+        else if (tag == "SECRETS" && activeLoadZone >= 0)
+        {
+            World &w = game.zones[static_cast<size_t>(activeLoadZone)].world;
+            size_t count = 0;
+            ss >> count;
+            for (size_t i = 0; i < count; ++i)
+            {
+                int brokenInt = 0, hpVal = 2;
+                ss >> brokenInt >> hpVal;
+                if (i < w.secretWalls.size())
+                {
+                    w.secretWalls[i].isBroken = (brokenInt != 0);
+                    w.secretWalls[i].hp = hpVal;
+                }
+            }
+            SyncWorldDoorsToGrid(w);
+        }
+        else if (tag == "LORE" && activeLoadZone >= 0)
+        {
+            World &w = game.zones[static_cast<size_t>(activeLoadZone)].world;
+            size_t count = 0;
+            ss >> count;
+            for (size_t i = 0; i < count; ++i)
+            {
+                int readInt = 0;
+                ss >> readInt;
+                if (i < w.loreTablets.size())
+                {
+                    w.loreTablets[i].isRead = (readInt != 0);
+                    if (w.loreTablets[i].isRead && w.loreTablets[i].loreId >= 0 &&
+                        w.loreTablets[i].loreId < static_cast<int>(LORE_ENTRY_COUNT))
+                    {
+                        game.loreDiscovered[static_cast<size_t>(w.loreTablets[i].loreId)] = true;
+                    }
+                }
+            }
+        }
         else if (tag == "ENEMIES" && activeLoadZone >= 0)
         {
             game.zones[static_cast<size_t>(activeLoadZone)].world.enemies.clear();
@@ -261,9 +388,17 @@ bool LoadGameState(Game &game, const char *path)
     game.player.position = savedPos;
     game.player.velocity = {0.0f, 0.0f, 0.0f};
     if (savedWeapon >= 0 && savedWeapon < static_cast<int>(WeaponType::Count))
-        game.weapon.activeType = static_cast<WeaponType>(savedWeapon);
+    {
+        WeaponType wt = static_cast<WeaponType>(savedWeapon);
+        if (wt == WeaponType::EmberStaff && !game.player.hasEmberStaff)
+            wt = WeaponType::Sword;
+        game.weapon.activeType = wt;
+    }
+    if (game.player.hasEmberStaff && !game.zones.empty() && game.zones[0].initialized)
+        game.zones[0].world.staffAltarTaken = true;
 
     InitGameCamera(game.camera, GetPlayerEyePosition(game.player));
+    game.camera.mouseSensitivity = game.mouseSensitivity;
     const ZoneTheme &theme = GetActiveZone(game).world.theme;
     game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, theme.skyColor, theme.isOutdoor);
     return true;

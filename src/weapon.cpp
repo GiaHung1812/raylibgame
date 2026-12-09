@@ -16,38 +16,16 @@ struct AttackSpec
 
 const AttackSpec &GetAttackSpec(WeaponType type, SwordAttackType attack)
 {
-    // Sword specs (deliberate, weighty swings)
-    static constexpr AttackSpec SWORD_RIGHT = {0.44f, 0.14f, 0.28f, 25.0f, 2.5f, 6.0f};
-    static constexpr AttackSpec SWORD_LEFT = {0.44f, 0.14f, 0.28f, 28.0f, 2.5f, 6.5f};
-    static constexpr AttackSpec SWORD_THRUST = {0.54f, 0.17f, 0.32f, 50.0f, 3.2f, 10.5f};
+    // Ashen Longsword specs (deliberate, weighty swings; 3rd-hit Thrust shatters Guard shields!)
+    static constexpr AttackSpec SWORD_RIGHT = {0.44f, 0.14f, 0.28f, 27.0f, 2.6f, 6.2f};
+    static constexpr AttackSpec SWORD_LEFT = {0.44f, 0.14f, 0.28f, 30.0f, 2.6f, 6.8f};
+    static constexpr AttackSpec SWORD_THRUST = {0.54f, 0.17f, 0.32f, 54.0f, 3.3f, 11.0f};
 
-    // Battleaxe specs (slower, devastating cleave & knockback)
-    static constexpr AttackSpec AXE_RIGHT = {0.60f, 0.21f, 0.36f, 42.0f, 2.7f, 10.5f};
-    static constexpr AttackSpec AXE_LEFT = {0.60f, 0.21f, 0.36f, 46.0f, 2.7f, 11.5f};
-    static constexpr AttackSpec AXE_HEAVY = {0.72f, 0.26f, 0.44f, 68.0f, 3.0f, 15.0f};
+    // Sacred Ember Staff specs (Fireball spell — ignites Braziers, shatters secret walls & Wraith shroud)
+    static constexpr AttackSpec STAFF_CAST = {0.60f, 0.11f, 0.21f, 46.0f, 26.0f, 8.5f};
 
-    // Ranged / magic specs
-    static constexpr AttackSpec CROSSBOW_SHOT = {0.68f, 0.02f, 0.10f, 40.0f, 30.0f, 5.5f};
-    static constexpr AttackSpec STAFF_CAST = {0.62f, 0.11f, 0.21f, 44.0f, 26.0f, 8.5f};
-
-    if (type == WeaponType::Crossbow)
-        return CROSSBOW_SHOT;
     if (type == WeaponType::EmberStaff)
         return STAFF_CAST;
-
-    if (type == WeaponType::Battleaxe)
-    {
-        switch (attack)
-        {
-        case SwordAttackType::RightSlash:
-            return AXE_RIGHT;
-        case SwordAttackType::LeftSlash:
-            return AXE_LEFT;
-        case SwordAttackType::Thrust:
-            return AXE_HEAVY;
-        }
-        return AXE_RIGHT;
-    }
 
     switch (attack)
     {
@@ -162,53 +140,6 @@ void UpdateSwordThrust(Weapon &weapon, float t)
         weapon.pose = LerpPose(holdPose, rest, EaseInOutSine((t - holdEnd) / (1.0f - holdEnd)));
 }
 
-void UpdateAxeMotion(Weapon &weapon, float t)
-{
-    if (weapon.currentAttack == SwordAttackType::RightSlash)
-    {
-        const WeaponPose windup = {-0.10f, 0.12f, 0.24f, 18.0f, -14.0f, -52.0f};
-        const WeaponPose finish = {0.04f, -0.68f, -0.18f, -128.0f, 24.0f, -52.0f};
-        const WeaponPose settle = {-0.02f, -0.60f, -0.14f, -112.0f, 18.0f, -52.0f};
-        ApplySlashMotion(weapon, t, 0.28f, 0.64f, windup, finish, settle);
-    }
-    else if (weapon.currentAttack == SwordAttackType::LeftSlash)
-    {
-        const WeaponPose windup = {-0.10f, -0.64f, 0.24f, 18.0f, 14.0f, 52.0f};
-        const WeaponPose finish = {0.04f, 0.16f, -0.18f, -128.0f, -24.0f, 52.0f};
-        const WeaponPose settle = {-0.02f, 0.10f, -0.14f, -112.0f, -18.0f, 52.0f};
-        ApplySlashMotion(weapon, t, 0.28f, 0.64f, windup, finish, settle);
-    }
-    else
-    {
-        // Attack 3 for Battleaxe: heavy overhead execution cleave straight down center
-        const WeaponPose windup = {-0.12f, -0.26f, 0.36f, 38.0f, 0.0f, 0.0f};
-        const WeaponPose finish = {0.12f, -0.28f, -0.26f, -118.0f, 0.0f, 0.0f};
-        const WeaponPose settle = {0.04f, -0.26f, -0.18f, -98.0f, 0.0f, 0.0f};
-        ApplySlashMotion(weapon, t, 0.32f, 0.66f, windup, finish, settle);
-    }
-}
-
-void UpdateCrossbowShotMotion(Weapon &weapon, float t)
-{
-    WeaponPose aimOffset = weapon.isAiming ? WeaponPose{0.02f, -0.26f, 0.12f, 0.0f, 0.0f, 0.0f}
-                                           : WeaponPose{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    WeaponPose kick = aimOffset;
-    kick.forward -= 0.14f;
-    kick.vertical += 0.04f;
-    kick.pitchDeg += 11.0f;
-
-    WeaponPose reloadDip = aimOffset;
-    reloadDip.vertical -= 0.14f;
-    reloadDip.pitchDeg -= 16.0f;
-
-    if (t < 0.18f)
-        weapon.pose = LerpPose(weapon.startPose, kick, EaseOutCubic(t / 0.18f));
-    else if (t < 0.62f)
-        weapon.pose = LerpPose(kick, reloadDip, EaseInOutSine((t - 0.18f) / 0.44f));
-    else
-        weapon.pose = LerpPose(reloadDip, aimOffset, EaseInOutSine((t - 0.62f) / 0.38f));
-}
-
 void UpdateStaffCastMotion(Weapon &weapon, float t)
 {
     const WeaponPose windup = {-0.10f, -0.04f, 0.08f, 14.0f, 0.0f, 6.0f};
@@ -284,6 +215,7 @@ void ResetWeapon(Weapon &weapon)
     weapon.aimBlend = 0.0f;
     weapon.equipTimer = 0.0f;
     weapon.visualTime = 0.0f;
+    weapon.bloodLevel = 0.0f;
 
     weapon.bobTimer = 0.0f;
     weapon.bobVertical = 0.0f;
@@ -295,6 +227,12 @@ void InitWeapon(Weapon &weapon)
     ResetWeapon(weapon);
     weapon.attackId = 0;
     weapon.model = LoadModel("assets/sword.glb");
+    weapon.hasStaffModel = false;
+    if (FileExists("assets/models/ember_staff.glb"))
+    {
+        weapon.staffModel = LoadModel("assets/models/ember_staff.glb");
+        weapon.hasStaffModel = (weapon.staffModel.meshCount > 0);
+    }
     weapon.cubeModel = LoadModelFromMesh(GenMeshCube(1.0f, 1.0f, 1.0f));
     weapon.sphereModel = LoadModelFromMesh(GenMeshSphere(0.5f, 12, 12));
 }
@@ -323,11 +261,7 @@ const char *GetWeaponName(WeaponType type)
     switch (type)
     {
     case WeaponType::Sword:
-        return "Iron Sword";
-    case WeaponType::Battleaxe:
-        return "Battleaxe";
-    case WeaponType::Crossbow:
-        return "Crossbow";
+        return "Ashen Longsword";
     case WeaponType::EmberStaff:
         return "Ember Staff";
     case WeaponType::Count:
@@ -338,7 +272,7 @@ const char *GetWeaponName(WeaponType type)
 
 bool IsMeleeWeapon(const Weapon &weapon)
 {
-    return weapon.activeType == WeaponType::Sword || weapon.activeType == WeaponType::Battleaxe;
+    return weapon.activeType == WeaponType::Sword;
 }
 
 bool StartWeaponSwing(Weapon &weapon)
@@ -380,7 +314,7 @@ bool StartWeaponRiposte(Weapon &weapon)
     weapon.comboIndex = 0;
     weapon.comboTimer = 0.0f;
 
-    weapon.swingDuration = (weapon.activeType == WeaponType::Battleaxe) ? 0.52f : 0.42f;
+    weapon.swingDuration = 0.42f;
     weapon.hitWindowStart = 0.11f;
     weapon.hitWindowEnd = 0.28f;
 
@@ -434,7 +368,8 @@ void SetWeaponBlocking(Weapon &weapon, bool blocking)
 
 void SetWeaponAiming(Weapon &weapon, bool aiming)
 {
-    weapon.isAiming = (weapon.activeType == WeaponType::Crossbow) && aiming;
+    (void)aiming;
+    weapon.isAiming = false;
 }
 
 void TriggerWeaponBlockRecoil(Weapon &weapon, bool parried)
@@ -450,6 +385,11 @@ void TriggerWeaponBlockRecoil(Weapon &weapon, bool parried)
     {
         weapon.blockRecoil = 1.0f;
     }
+}
+
+void AddWeaponBlood(Weapon &weapon, float amount)
+{
+    weapon.bloodLevel = Clamp(weapon.bloodLevel + amount, 0.0f, 1.0f);
 }
 
 float GetWeaponDamage(const Weapon &weapon)
@@ -469,7 +409,8 @@ float GetWeaponKnockback(const Weapon &weapon)
 
 int GetWeaponMaxTargets(const Weapon &weapon)
 {
-    return (weapon.activeType == WeaponType::Battleaxe) ? 2 : 1;
+    (void)weapon;
+    return 1;
 }
 
 bool UpdateWeapon(Weapon &weapon, bool isMoving, bool isSprinting, float dt)
@@ -509,14 +450,6 @@ bool UpdateWeapon(Weapon &weapon, bool isMoving, bool isSprinting, float dt)
                 UpdateSwordThrust(weapon, t);
                 break;
             }
-        }
-        else if (weapon.activeType == WeaponType::Battleaxe)
-        {
-            UpdateAxeMotion(weapon, t);
-        }
-        else if (weapon.activeType == WeaponType::Crossbow)
-        {
-            UpdateCrossbowShotMotion(weapon, t);
         }
         else
         {
@@ -597,9 +530,6 @@ bool UpdateWeapon(Weapon &weapon, bool isMoving, bool isSprinting, float dt)
         float blend = Clamp(dt * returnSpeed, 0.0f, 1.0f);
 
         WeaponPose rest{};
-        if (weapon.activeType == WeaponType::Crossbow && weapon.isAiming)
-            rest = {0.02f, -0.26f, 0.12f, 0.0f, 0.0f, 0.0f};
-
         weapon.pose = LerpPose(weapon.pose, rest, blend);
     }
 
@@ -642,81 +572,52 @@ void DrawWeapon(const Weapon &weapon, const Camera3D &camera)
         Vector3 finalAxis = {1.0f, 0.0f, 0.0f};
         float finalAngleRad = 0.0f;
         QuaternionToAxisAngle(QuaternionFromMatrix(finalRot), &finalAxis, &finalAngleRad);
-        DrawModelEx(weapon.model, anchorPos, finalAxis, finalAngleRad * RAD2DEG, weapon.scale, WHITE);
+        // Subtle crimson bloodstain sheen on blade after slaying fleshy enemies
+        Color bladeTint = {
+            255,
+            static_cast<unsigned char>(Lerp(255.0f, 168.0f, weapon.bloodLevel)),
+            static_cast<unsigned char>(Lerp(255.0f, 164.0f, weapon.bloodLevel)),
+            255};
+        DrawModelEx(weapon.model, anchorPos, finalAxis, finalAngleRad * RAD2DEG, weapon.scale, bladeTint);
         return;
     }
 
-    if (weapon.activeType == WeaponType::Battleaxe)
-    {
-        // Slight forward & inward idle cant for heavy battleaxe
-        Matrix restTilt = MatrixMultiply(MatrixRotateZ(10.0f * DEG2RAD), MatrixRotateX(-16.0f * DEG2RAD));
-        Matrix finalRot = MatrixMultiply(MatrixMultiply(restTilt, attackRot), cameraRot);
-
-        Color wood = {96, 62, 38, 255};
-        Color steel = {168, 174, 184, 255};
-        Color edge = {215, 222, 232, 255};
-        Color iron = {72, 74, 82, 255};
-
-        // Long oak shaft + iron pommel + steel head collar
-        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.22f, 0.0f}, {0.042f, 0.72f, 0.042f}, wood);
-        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, -0.16f, 0.0f}, {0.058f, 0.07f, 0.058f}, iron);
-        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.50f, 0.0f}, {0.068f, 0.14f, 0.085f}, iron);
-        // Main forward bearded blade + bright sharpened edge + rear spike
-        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.49f, -0.11f}, {0.024f, 0.26f, 0.16f}, steel);
-        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.48f, -0.19f}, {0.014f, 0.30f, 0.045f}, edge);
-        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.52f, 0.09f}, {0.022f, 0.08f, 0.12f}, steel);
-        return;
-    }
-
-    if (weapon.activeType == WeaponType::Crossbow)
-    {
-        Vector3 xbowAnchor = Vector3Add(anchorPos, Vector3Scale(camUp, 0.14f));
-        xbowAnchor = Vector3Add(xbowAnchor, Vector3Scale(camForward, 0.12f));
-        Matrix finalRot = MatrixMultiply(attackRot, cameraRot);
-
-        Color stock = {104, 68, 42, 255};
-        Color steel = {135, 142, 154, 255};
-        Color stringCol = {210, 205, 195, 255};
-        Color boltCol = {190, 145, 80, 255};
-
-        // Wooden stock & rail along -Z
-        DrawWeaponPart(weapon.cubeModel, xbowAnchor, finalRot, {0.0f, 0.0f, -0.12f}, {0.065f, 0.065f, 0.52f}, stock);
-        DrawWeaponPart(weapon.cubeModel, xbowAnchor, finalRot, {0.0f, 0.036f, -0.18f}, {0.04f, 0.015f, 0.42f}, steel);
-        // Bow prod / steel limbs across X at front
-        DrawWeaponPart(weapon.cubeModel, xbowAnchor, finalRot, {0.0f, 0.01f, -0.34f}, {0.48f, 0.028f, 0.042f}, steel);
-        DrawWeaponPart(weapon.cubeModel, xbowAnchor, finalRot, {0.0f, 0.01f, -0.14f}, {0.42f, 0.008f, 0.008f}, stringCol);
-        // Loaded bolt (hidden briefly right after shot)
-        bool showBolt = (weapon.state != WeaponState::Attacking) || (weapon.swingTimer > weapon.swingDuration * 0.65f);
-        if (showBolt)
-        {
-            DrawWeaponPart(weapon.cubeModel, xbowAnchor, finalRot, {0.0f, 0.048f, -0.22f}, {0.016f, 0.016f, 0.36f}, boltCol);
-            DrawWeaponPart(weapon.cubeModel, xbowAnchor, finalRot, {0.0f, 0.048f, -0.41f}, {0.026f, 0.026f, 0.05f}, WHITE);
-        }
-        return;
-    }
-
-    // Ember Staff
+    // Sacred Ember Staff (uses drop-in assets/models/ember_staff.glb if present, else lantern-staff mesh)
     Matrix restTilt = MatrixMultiply(MatrixRotateZ(8.0f * DEG2RAD), MatrixRotateX(-14.0f * DEG2RAD));
     Matrix finalRot = MatrixMultiply(MatrixMultiply(restTilt, attackRot), cameraRot);
 
-    Color darkWood = {64, 44, 34, 255};
-    Color brass = {196, 152, 62, 255};
-    float pulse = 0.90f + 0.14f * sinf(weapon.visualTime * 6.5f);
+    if (weapon.hasStaffModel)
+    {
+        Vector3 axis = {1.0f, 0.0f, 0.0f};
+        float angleRad = 0.0f;
+        QuaternionToAxisAngle(QuaternionFromMatrix(finalRot), &axis, &angleRad);
+        DrawModelEx(weapon.staffModel, anchorPos, axis, angleRad * RAD2DEG, {0.35f, 0.35f, 0.35f}, WHITE);
+    }
+    else
+    {
+        Color darkWood = {64, 44, 34, 255};
+        Color iron = {58, 60, 68, 255};
+        Color brass = {196, 152, 62, 255};
+        float pulse = 0.90f + 0.14f * sinf(weapon.visualTime * 6.5f);
 
-    DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.22f, 0.0f}, {0.038f, 0.78f, 0.038f}, darkWood);
-    DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.56f, 0.0f}, {0.068f, 0.055f, 0.068f}, brass);
-    DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {-0.045f, 0.63f, 0.0f}, {0.02f, 0.12f, 0.02f}, brass);
-    DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.045f, 0.63f, 0.0f}, {0.02f, 0.12f, 0.02f}, brass);
-    // Glowing ember crystal orb (drawn unlit by toggling diffuse bright amber/gold)
-    DrawWeaponPart(weapon.sphereModel, anchorPos, finalRot, {0.0f, 0.67f, 0.0f},
-                   {0.11f * pulse, 0.13f * pulse, 0.11f * pulse}, ORANGE);
-    DrawWeaponPart(weapon.sphereModel, anchorPos, finalRot, {0.0f, 0.67f, 0.0f},
-                   {0.065f * pulse, 0.075f * pulse, 0.065f * pulse}, YELLOW);
+        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.22f, 0.0f}, {0.036f, 0.78f, 0.036f}, darkWood);
+        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.56f, 0.0f}, {0.072f, 0.055f, 0.072f}, brass);
+        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {-0.048f, 0.64f, 0.0f}, {0.018f, 0.14f, 0.018f}, iron);
+        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.048f, 0.64f, 0.0f}, {0.018f, 0.14f, 0.018f}, iron);
+        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.64f, -0.048f}, {0.018f, 0.14f, 0.018f}, iron);
+        DrawWeaponPart(weapon.cubeModel, anchorPos, finalRot, {0.0f, 0.72f, 0.0f}, {0.085f, 0.025f, 0.085f}, brass);
+        DrawWeaponPart(weapon.sphereModel, anchorPos, finalRot, {0.0f, 0.66f, 0.0f},
+                       {0.105f * pulse, 0.125f * pulse, 0.105f * pulse}, ORANGE);
+        DrawWeaponPart(weapon.sphereModel, anchorPos, finalRot, {0.0f, 0.66f, 0.0f},
+                       {0.062f * pulse, 0.072f * pulse, 0.062f * pulse}, YELLOW);
+    }
 }
 
 void UnloadWeapon(Weapon &weapon)
 {
     UnloadModel(weapon.model);
+    if (weapon.hasStaffModel)
+        UnloadModel(weapon.staffModel);
     UnloadModel(weapon.cubeModel);
     UnloadModel(weapon.sphereModel);
 }

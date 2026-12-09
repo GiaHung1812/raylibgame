@@ -5,9 +5,7 @@
 enum class WeaponType
 {
     Sword = 0,
-    Battleaxe = 1,
-    Crossbow = 2,
-    EmberStaff = 3,
+    EmberStaff = 1,
     Count
 };
 
@@ -41,8 +39,10 @@ struct Weapon
     WeaponState state = WeaponState::Idle;
     SwordAttackType currentAttack = SwordAttackType::RightSlash;
 
-    Model model{};       // Sword GLB model
-    Model cubeModel{};   // Shared procedural cube for axe/crossbow/staff
+    Model model{};       // Ashen Longsword GLB model
+    Model staffModel{};  // Optional drop-in assets/models/ember_staff.glb
+    bool hasStaffModel = false;
+    Model cubeModel{};   // Shared procedural cube for sculpted Ember Staff fallback
     Model sphereModel{}; // Shared procedural sphere for staff ember orb
     Vector3 scale = {0.017f, 0.017f, 0.017f};
 
@@ -81,6 +81,7 @@ struct Weapon
     float aimBlend = 0.0f;
     float equipTimer = 0.0f;
     float visualTime = 0.0f;
+    float bloodLevel = 0.0f; // 0..1 crimson bloodstain on Ashen Longsword after slaying fleshy foes
 
     // Viewmodel bobbing state
     float bobTimer = 0.0f;
@@ -99,6 +100,7 @@ bool CanStartWeaponBlock(const Weapon &weapon);
 void SetWeaponBlocking(Weapon &weapon, bool blocking);
 void SetWeaponAiming(Weapon &weapon, bool aiming);
 void TriggerWeaponBlockRecoil(Weapon &weapon, bool parried);
+void AddWeaponBlood(Weapon &weapon, float amount);
 bool UpdateWeapon(Weapon &weapon, bool isMoving, bool isSprinting, float dt);
 float GetWeaponDamage(const Weapon &weapon);
 float GetWeaponRange(const Weapon &weapon);

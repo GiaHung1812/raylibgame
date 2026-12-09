@@ -1,6 +1,7 @@
 #include "lighting.h"
 #include "world.h"
 #include <raymath.h>
+#include <rlgl.h>
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -14,6 +15,45 @@ struct LightEntry
     float radius;
     float distSq;
 };
+
+Texture2D GenRadialSoftTexture(bool isShadow)
+{
+    constexpr int S = 64;
+    Image img = GenImageColor(S, S, BLANK);
+    for (int y = 0; y < S; ++y)
+    {
+        for (int x = 0; x < S; ++x)
+        {
+            float nx = ((static_cast<float>(x) + 0.5f) / static_cast<float>(S)) * 2.0f - 1.0f;
+            float ny = ((static_cast<float>(y) + 0.5f) / static_cast<float>(S)) * 2.0f - 1.0f;
+            float r = sqrtf(nx * nx + ny * ny);
+            float alpha = 0.0f;
+            if (r < 1.0f)
+            {
+                if (isShadow)
+                {
+                    float t = Clamp(1.0f - r, 0.0f, 1.0f);
+                    alpha = t * t * (3.0f - 2.0f * t);
+                    alpha = powf(alpha, 1.45f);
+                }
+                else
+                {
+                    float gauss = expf(-r * r * 4.4f);
+                    float edgeFade = Clamp((1.0f - r) * 2.8f, 0.0f, 1.0f);
+                    alpha = Clamp(gauss * edgeFade, 0.0f, 1.0f);
+                }
+            }
+            unsigned char aByte = static_cast<unsigned char>(Clamp(alpha * 255.0f, 0.0f, 255.0f));
+            unsigned char rgb = isShadow ? 0 : 255;
+            ImageDrawPixel(&img, x, y, Color{rgb, rgb, rgb, aByte});
+        }
+    }
+    Texture2D tex = LoadTextureFromImage(img);
+    UnloadImage(img);
+    SetTextureFilter(tex, TEXTURE_FILTER_BILINEAR);
+    SetTextureWrap(tex, TEXTURE_WRAP_CLAMP);
+    return tex;
+}
 } // namespace
 
 void InitLightingSystem(LightingSystem &sys)
@@ -37,6 +77,8 @@ void InitLightingSystem(LightingSystem &sys)
             sys.locFogColor = GetShaderLocation(sys.shader, "fogColor");
             sys.locFogDensity = GetShaderLocation(sys.shader, "fogDensity");
             sys.locSurfaceDetail = GetShaderLocation(sys.shader, "surfaceDetail");
+            sys.locWetness = GetShaderLocation(sys.shader, "wetness");
+            sys.locTime = GetShaderLocation(sys.shader, "u_time");
             sys.locLightCount = GetShaderLocation(sys.shader, "lightCount");
             sys.locLightPos = GetShaderLocation(sys.shader, "lightPos");
             sys.locLightColor = GetShaderLocation(sys.shader, "lightColor");
@@ -61,17 +103,91 @@ void InitLightingSystem(LightingSystem &sys)
             sys.locPortalTime = GetShaderLocation(sys.portalShader, "u_time");
             sys.locPortalColorA = GetShaderLocation(sys.portalShader, "u_colorA");
             sys.locPortalColorB = GetShaderLocation(sys.portalShader, "u_colorB");
+            sys.locPortalOpen = GetShaderLocation(sys.portalShader, "u_openAmount");
             sys.portalReady = true;
+        }
+    }
+
+    if (FileExists("assets/shaders/skybox.vs") && FileExists("assets/shaders/skybox.fs"))
+    {
+        sys.skyboxShader = LoadShader("assets/shaders/skybox.vs", "assets/shaders/skybox.fs");
+        if (sys.skyboxShader.id != 0)
+        {
+            sys.skyboxModel = LoadModelFromMesh(GenMeshCube(1.0f, 1.0f, 1.0f));
+            sys.skyboxModel.materials[0].shader = sys.skyboxShader;
+            sys.locSkyTime = GetShaderLocation(sys.skyboxShader, "u_time");
+            sys.locSkyColor = GetShaderLocation(sys.skyboxShader, "u_skyColor");
+            sys.locSkySunDir = GetShaderLocation(sys.skyboxShader, "u_sunDir");
+            sys.locSkyIsNight = GetShaderLocation(sys.skyboxShader, "u_isNight");
+            sys.locSkyRain = GetShaderLocation(sys.skyboxShader, "u_rain");
+            sys.locSkyLightning = GetShaderLocation(sys.skyboxShader, "u_lightning");
+            sys.skyboxReady = true;
+        }
+    }
+
+    if (FileExists("assets/shaders/world.vs") && FileExists("assets/shaders/water.fs"))
+    {
+        sys.waterShader = LoadShader("assets/shaders/world.vs", "assets/shaders/water.fs");
+        if (sys.waterShader.id != 0)
+        {
+            sys.waterShader.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocation(sys.waterShader, "matModel");
+            sys.waterModel = LoadModelFromMesh(GenMeshPlane(240.0f, 240.0f, 1, 1));
+            sys.waterModel.materials[0].shader = sys.waterShader;
+            sys.locWaterTime = GetShaderLocation(sys.waterShader, "u_time");
+            sys.locWaterViewPos = GetShaderLocation(sys.waterShader, "viewPos");
+            sys.locWaterSunDir = GetShaderLocation(sys.waterShader, "sunDir");
+            sys.locWaterSunColor = GetShaderLocation(sys.waterShader, "sunColor");
+            sys.locWaterSunIntensity = GetShaderLocation(sys.waterShader, "sunIntensity");
+            sys.locWaterFogColor = GetShaderLocation(sys.waterShader, "fogColor");
+            sys.locWaterFogDensity = GetShaderLocation(sys.waterShader, "fogDensity");
+            sys.locWaterIsNight = GetShaderLocation(sys.waterShader, "u_isNight");
+            sys.waterReady = true;
         }
     }
 
     Image whiteImg = GenImageColor(2, 2, WHITE);
     sys.whiteTex = LoadTextureFromImage(whiteImg);
     UnloadImage(whiteImg);
+
+    if (FileExists("assets/textures/gradientCircle.png"))
+    {
+        sys.glowTex = LoadTexture("assets/textures/gradientCircle.png");
+        if (sys.glowTex.id != 0)
+            SetTextureFilter(sys.glowTex, TEXTURE_FILTER_BILINEAR);
+    }
+    else
+    {
+        sys.glowTex = GenRadialSoftTexture(false);
+    }
+
+    if (FileExists("assets/textures/shadow_decal.png"))
+    {
+        sys.shadowTex = LoadTexture("assets/textures/shadow_decal.png");
+        if (sys.shadowTex.id != 0)
+            SetTextureFilter(sys.shadowTex, TEXTURE_FILTER_BILINEAR);
+    }
+    else
+    {
+        sys.shadowTex = GenRadialSoftTexture(true);
+    }
 }
 
 void UnloadLightingSystem(LightingSystem &sys)
 {
+    if (sys.glowTex.id != 0)
+        UnloadTexture(sys.glowTex);
+    if (sys.shadowTex.id != 0)
+        UnloadTexture(sys.shadowTex);
+    if (sys.waterReady)
+    {
+        UnloadModel(sys.waterModel);
+        UnloadShader(sys.waterShader);
+    }
+    if (sys.skyboxReady)
+    {
+        UnloadModel(sys.skyboxModel);
+        UnloadShader(sys.skyboxShader);
+    }
     if (sys.ready && sys.shader.id != 0)
         UnloadShader(sys.shader);
     if (sys.cutoutReady && sys.cutoutShader.id != 0)
@@ -106,7 +222,7 @@ void SetLightingSurfaceDetail(const LightingSystem &sys, float detail)
     SetShaderValue(sys.shader, sys.locSurfaceDetail, &detail, SHADER_UNIFORM_FLOAT);
 }
 
-void SetPortalShaderUniforms(const LightingSystem &sys, float timeSec, bool isReturn)
+void SetPortalShaderUniforms(const LightingSystem &sys, float timeSec, bool isReturn, float openAmount)
 {
     if (!sys.portalReady)
         return;
@@ -114,6 +230,9 @@ void SetPortalShaderUniforms(const LightingSystem &sys, float timeSec, bool isRe
     float portalTime = timeSec * 0.72f;
     if (sys.locPortalTime >= 0)
         SetShaderValue(sys.portalShader, sys.locPortalTime, &portalTime, SHADER_UNIFORM_FLOAT);
+    float openClamped = Clamp(openAmount, 0.12f, 1.0f);
+    if (sys.locPortalOpen >= 0)
+        SetShaderValue(sys.portalShader, sys.locPortalOpen, &openClamped, SHADER_UNIFORM_FLOAT);
 
     // Forward portals glow deep ocean-blue -> arcane cyan; Return portals glow indigo -> violet
     float colA[3] = {0.04f, 0.24f, 0.58f};
@@ -137,7 +256,7 @@ void SetPortalShaderUniforms(const LightingSystem &sys, float timeSec, bool isRe
 void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
                             const WeatherState &weather, const AtmosphereLighting &atmo,
                             const Camera3D &camera, const World &world, float timeSec,
-                            const std::vector<FireLight> *extraLights)
+                            const std::vector<FireLight> *extraLights, float lightningFlash)
 {
     if (!sys.ready)
         return;
@@ -149,13 +268,25 @@ void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
         static_cast<float>(atmo.ambientTint.r) / 255.0f,
         static_cast<float>(atmo.ambientTint.g) / 255.0f,
         static_cast<float>(atmo.ambientTint.b) / 255.0f};
+    float flash = world.theme.isOutdoor ? Clamp(lightningFlash, 0.0f, 1.0f) : 0.0f;
+    ambientCol[0] = Clamp(ambientCol[0] + flash * 0.45f, 0.0f, 1.35f);
+    ambientCol[1] = Clamp(ambientCol[1] + flash * 0.55f, 0.0f, 1.35f);
+    ambientCol[2] = Clamp(ambientCol[2] + flash * 0.75f, 0.0f, 1.45f);
     SetShaderValue(sys.shader, sys.locAmbientColor, ambientCol, SHADER_UNIFORM_VEC3);
 
     // Rich ambient contrast: bright readable day, dark oppressive night where firelight shines
     float ambientStrength = world.theme.isOutdoor
                                 ? Lerp(0.16f, 0.56f, Clamp(atmo.ambientBrightness, 0.0f, 1.0f))
                                 : Lerp(0.11f, 0.28f, Clamp(atmo.ambientBrightness, 0.0f, 1.0f));
+    ambientStrength += flash * 0.42f;
     SetShaderValue(sys.shader, sys.locAmbientStrength, &ambientStrength, SHADER_UNIFORM_FLOAT);
+
+    // Wetness & time uniforms for procedural rain-slick floor reflections & damp dungeon sheen
+    float wetness = world.theme.isOutdoor ? (0.32f + weather.intensity * 0.68f) : 0.22f;
+    if (sys.locWetness >= 0)
+        SetShaderValue(sys.shader, sys.locWetness, &wetness, SHADER_UNIFORM_FLOAT);
+    if (sys.locTime >= 0)
+        SetShaderValue(sys.shader, sys.locTime, &timeSec, SHADER_UNIFORM_FLOAT);
 
     // Sun arcs across sky from 6:00 -> 18:00; cool moonlight takes over at night
     Vector3 sunDir{};
@@ -283,4 +414,147 @@ void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
         SetShaderValueV(sys.shader, sys.locLightColor, colArr, SHADER_UNIFORM_VEC3, lightCount);
         SetShaderValueV(sys.shader, sys.locLightRadius, radArr, SHADER_UNIFORM_FLOAT, lightCount);
     }
+}
+
+void DrawSkyDome3D(const LightingSystem &sys, const WorldClock &clock,
+                   const WeatherState &weather, const AtmosphereLighting &atmo,
+                   const Camera3D &camera, float timeSec, float lightningFlash)
+{
+    if (!sys.skyboxReady)
+        return;
+
+    Vector3 sunDir{};
+    if (!atmo.isNight)
+    {
+        float dayU = Clamp((clock.timeOfDay - 5.5f) / 14.5f, 0.0f, 1.0f);
+        float elev = sinf(dayU * PI) * 0.82f + 0.18f;
+        float horiz = cosf(dayU * PI);
+        sunDir = Vector3Normalize({-horiz, -elev, -0.35f});
+    }
+    else
+    {
+        sunDir = Vector3Normalize({0.35f, -0.78f, -0.45f});
+    }
+
+    float skyCol[3] = {
+        static_cast<float>(atmo.skyColor.r) / 255.0f,
+        static_cast<float>(atmo.skyColor.g) / 255.0f,
+        static_cast<float>(atmo.skyColor.b) / 255.0f};
+    float sunDirArr[3] = {sunDir.x, sunDir.y, sunDir.z};
+    float isNightF = atmo.isNight ? 1.0f : (atmo.phase == TimePhase::Dusk || atmo.phase == TimePhase::Dawn ? 0.35f : 0.0f);
+    float rainF = Clamp(weather.intensity, 0.0f, 1.0f);
+    float ltF = Clamp(lightningFlash, 0.0f, 1.0f);
+
+    if (sys.locSkyTime >= 0)
+        SetShaderValue(sys.skyboxShader, sys.locSkyTime, &timeSec, SHADER_UNIFORM_FLOAT);
+    if (sys.locSkyColor >= 0)
+        SetShaderValue(sys.skyboxShader, sys.locSkyColor, skyCol, SHADER_UNIFORM_VEC3);
+    if (sys.locSkySunDir >= 0)
+        SetShaderValue(sys.skyboxShader, sys.locSkySunDir, sunDirArr, SHADER_UNIFORM_VEC3);
+    if (sys.locSkyIsNight >= 0)
+        SetShaderValue(sys.skyboxShader, sys.locSkyIsNight, &isNightF, SHADER_UNIFORM_FLOAT);
+    if (sys.locSkyRain >= 0)
+        SetShaderValue(sys.skyboxShader, sys.locSkyRain, &rainF, SHADER_UNIFORM_FLOAT);
+    if (sys.locSkyLightning >= 0)
+        SetShaderValue(sys.skyboxShader, sys.locSkyLightning, &ltF, SHADER_UNIFORM_FLOAT);
+
+    rlDisableBackfaceCulling();
+    rlDisableDepthMask();
+    DrawModelEx(sys.skyboxModel, camera.position, {0.0f, 1.0f, 0.0f}, 0.0f, {90.0f, 90.0f, 90.0f}, WHITE);
+    rlEnableDepthMask();
+    rlEnableBackfaceCulling();
+}
+
+void DrawOceanWater3D(const LightingSystem &sys, const WorldClock &clock,
+                      const WeatherState &weather, const AtmosphereLighting &atmo,
+                      const Camera3D &camera, float timeSec, float waterLevel)
+{
+    if (!sys.waterReady)
+        return;
+
+    Vector3 sunDir{};
+    float sunCol[3] = {1.0f, 0.96f, 0.88f};
+    float sunIntensity = 0.0f;
+    if (!atmo.isNight)
+    {
+        float dayU = Clamp((clock.timeOfDay - 5.5f) / 14.5f, 0.0f, 1.0f);
+        float elev = sinf(dayU * PI) * 0.82f + 0.18f;
+        float horiz = cosf(dayU * PI);
+        sunDir = Vector3Normalize({-horiz, -elev, -0.35f});
+        sunIntensity = 0.72f * (1.0f - weather.intensity * 0.50f);
+    }
+    else
+    {
+        sunDir = Vector3Normalize({0.35f, -0.78f, -0.45f});
+        sunCol[0] = 0.56f;
+        sunCol[1] = 0.72f;
+        sunCol[2] = 1.0f;
+        sunIntensity = 0.42f;
+    }
+
+    float viewPos[3] = {camera.position.x, camera.position.y, camera.position.z};
+    float sunDirArr[3] = {sunDir.x, sunDir.y, sunDir.z};
+    float fogCol[3] = {
+        static_cast<float>(atmo.skyColor.r) / 255.0f,
+        static_cast<float>(atmo.skyColor.g) / 255.0f,
+        static_cast<float>(atmo.skyColor.b) / 255.0f};
+    float fogDensity = (atmo.isNight ? 0.052f : 0.018f) + weather.intensity * 0.032f;
+    float isNightF = atmo.isNight ? 1.0f : 0.0f;
+
+    if (sys.locWaterTime >= 0)
+        SetShaderValue(sys.waterShader, sys.locWaterTime, &timeSec, SHADER_UNIFORM_FLOAT);
+    if (sys.locWaterViewPos >= 0)
+        SetShaderValue(sys.waterShader, sys.locWaterViewPos, viewPos, SHADER_UNIFORM_VEC3);
+    if (sys.locWaterSunDir >= 0)
+        SetShaderValue(sys.waterShader, sys.locWaterSunDir, sunDirArr, SHADER_UNIFORM_VEC3);
+    if (sys.locWaterSunColor >= 0)
+        SetShaderValue(sys.waterShader, sys.locWaterSunColor, sunCol, SHADER_UNIFORM_VEC3);
+    if (sys.locWaterSunIntensity >= 0)
+        SetShaderValue(sys.waterShader, sys.locWaterSunIntensity, &sunIntensity, SHADER_UNIFORM_FLOAT);
+    if (sys.locWaterFogColor >= 0)
+        SetShaderValue(sys.waterShader, sys.locWaterFogColor, fogCol, SHADER_UNIFORM_VEC3);
+    if (sys.locWaterFogDensity >= 0)
+        SetShaderValue(sys.waterShader, sys.locWaterFogDensity, &fogDensity, SHADER_UNIFORM_FLOAT);
+    if (sys.locWaterIsNight >= 0)
+        SetShaderValue(sys.waterShader, sys.locWaterIsNight, &isNightF, SHADER_UNIFORM_FLOAT);
+
+    DrawModelEx(sys.waterModel, {0.0f, waterLevel, 0.0f}, {0.0f, 1.0f, 0.0f}, 0.0f, {1.0f, 1.0f, 1.0f}, WHITE);
+}
+
+void DrawSoftGlowHalo3D(const LightingSystem &sys, const Camera3D &camera, Vector3 pos, float size, Color color)
+{
+    if (sys.glowTex.id == 0)
+        return;
+    rlDisableDepthMask();
+    BeginBlendMode(BLEND_ADDITIVE);
+    DrawBillboard(camera, sys.glowTex, pos, size, color);
+    EndBlendMode();
+    rlEnableDepthMask();
+}
+
+void DrawSoftShadowDecal3D(const LightingSystem &sys, Vector3 pos, float radius, float alpha)
+{
+    if (sys.shadowTex.id == 0)
+    {
+        DrawCylinder({pos.x, pos.y + 0.005f, pos.z}, radius, radius, 0.002f, 14, Fade(BLACK, alpha * 0.48f));
+        return;
+    }
+
+    float y = pos.y + 0.012f;
+    Color c = Fade(BLACK, Clamp(alpha, 0.0f, 0.90f));
+    rlDisableBackfaceCulling();
+    rlSetTexture(sys.shadowTex.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(c.r, c.g, c.b, c.a);
+    rlTexCoord2f(0.0f, 0.0f);
+    rlVertex3f(pos.x - radius, y, pos.z - radius);
+    rlTexCoord2f(0.0f, 1.0f);
+    rlVertex3f(pos.x - radius, y, pos.z + radius);
+    rlTexCoord2f(1.0f, 1.0f);
+    rlVertex3f(pos.x + radius, y, pos.z + radius);
+    rlTexCoord2f(1.0f, 0.0f);
+    rlVertex3f(pos.x + radius, y, pos.z - radius);
+    rlEnd();
+    rlSetTexture(0);
+    rlEnableBackfaceCulling();
 }

@@ -9,6 +9,7 @@
 #include "pathfinding.h"
 
 struct Player;
+struct LightingSystem;
 
 enum class EnemyType
 {
@@ -85,6 +86,12 @@ struct Enemy
     float attackCooldown = 0.0f;
     float rangedCooldown = 2.6f;
     int bossPhase = 1;
+    bool isElite = false;
+    bool isGuarding = false;
+    float guardTimer = 0.0f;
+    float specialCooldown = 3.2f;
+    float lungeTimer = 0.0f;
+    Vector3 lungeDir = {0.0f, 0.0f, 0.0f};
     float deathTimer = 0.0f;
 
     Vector3 spawnPos = {0.0f, 0.0f, 0.0f};
@@ -126,9 +133,16 @@ struct EnemyUpdateResult
     bool playerHit = false;
     bool playerBlocked = false;
     bool playerParried = false;
+    bool playerDodged = false;
+    bool wraithBlinked = false;
+    bool enemyAggroed = false;
     bool bossPhaseTriggered = false;
     bool bossDefeated = false;
+    int attackerIndex = -1;
     Vector3 eventPos = {0.0f, 0.0f, 0.0f};
+    Vector3 aggroPos = {0.0f, 0.0f, 0.0f};
+    Vector3 blinkFrom = {0.0f, 0.0f, 0.0f};
+    Vector3 blinkTo = {0.0f, 0.0f, 0.0f};
     std::vector<EnemyShot> shots;
 };
 
@@ -138,16 +152,21 @@ void UnloadEnemySprite(EnemySprite &sprite);
 std::vector<EnemySprite> LoadAllEnemySprites();
 void UnloadAllEnemySprites(std::vector<EnemySprite> &sprites);
 void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type = EnemyType::Skeleton);
-void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy);
+void PromoteEnemyToElite(Enemy &enemy);
+void ApplyEnemyNgPlusScaling(Enemy &enemy, int ngPlusLevel);
+void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy, int ngPlusLevel = 0);
 AABB GetEnemyAABB(const Enemy &enemy);
 bool HasLineOfSight(Vector3 from, Vector3 to, const CollisionList &obstacles);
 void StaggerEnemy(Enemy &enemy, float duration, Vector3 attackerPos, float knockbackForce);
 bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 attackerPos, float knockbackForce,
-                 bool inFirelight = false, bool isFireDamage = false);
+                 bool inFirelight = false, bool isFireDamage = false, float *outActualDamage = nullptr,
+                 bool isHeavyOrGuardBreak = false, bool *outGuarded = nullptr, bool *outGuardBroken = nullptr);
 EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
                                 const CollisionList &obstacles, const NavGrid &navGrid,
-                                bool isNight = false);
-void DrawEnemyGroundShadows(const std::vector<Enemy> &enemies);
+                                bool isNight = false, int ngPlusLevel = 0,
+                                const std::vector<FireLight> *fireLights = nullptr);
+void DrawEnemyGroundShadows(const std::vector<Enemy> &enemies, float timeSec = 0.0f,
+                            const LightingSystem *lightingSys = nullptr);
 void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
                               const std::vector<EnemySprite> &sprites, float timeSec,
                               const AtmosphereLighting *lighting = nullptr,

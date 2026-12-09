@@ -1,4 +1,5 @@
 #include "enemy.h"
+#include "lighting.h"
 #include "player.h"
 #include <raymath.h>
 #include <algorithm>
@@ -7,37 +8,37 @@
 #include <cstdint>
 #include <queue>
 
-constexpr float DETECT_RADIUS = 12.5f;
-constexpr float LOSE_RADIUS = 17.0f;
-constexpr float ATTACK_ENGAGE_DELAY = 0.24f;
+constexpr float DETECT_RADIUS = 12.0f;
+constexpr float LOSE_RADIUS = 16.5f;
+constexpr float ATTACK_ENGAGE_DELAY = 0.28f;
 constexpr float MIN_PLAYER_SEPARATION = 0.9f;
 constexpr float REPATH_INTERVAL = 0.35f;
 constexpr float FORGET_TIME = 6.0f;
-constexpr int FACING_HYSTERESIS_FRAMES = 4;
+constexpr int FACING_HYSTERESIS_FRAMES = 5;
 
 static constexpr size_t ENEMY_TYPE_COUNT = static_cast<size_t>(EnemyType::Count);
 
 static const std::array<EnemyDef, ENEMY_TYPE_COUNT> ENEMY_DEFS = {{
-    // EnemyType::Skeleton
-    {"Skeleton", "assets/sprites/skeletonSheet.png", 200.0f, false, false,
-     0.4f, 1.75f, 2.85f, 100.0f, 12.0f, 1.4f, 1.05f,
-     {{{ItemType::Key, 1}, {ItemType::Bone, 1}, {ItemType::Gold, 10}}}},
-    // EnemyType::Goblin
-    {"Goblin", "assets/sprites/goblinSheet.png", 409.6f, true, false,
-     0.4f, 1.75f, 3.65f, 80.0f, 8.0f, 1.35f, 0.90f,
-     {{{ItemType::HealthPotion, 1}, {ItemType::Fang, 1}, {ItemType::Gold, 5}}}},
-    // EnemyType::ShadowWraith (weakened inside Brazier firelight or by Fireballs)
-    {"Shadow Wraith", "assets/sprites/skeletonSheet.png", 200.0f, false, false,
-     0.42f, 1.90f, 3.95f, 115.0f, 14.0f, 1.55f, 0.95f,
-     {{{ItemType::Fuel, 1}, {ItemType::Bone, 2}, {ItemType::Gold, 18}}}},
-    // EnemyType::Boss (Warden of the Tide — multi-phase lighthouse boss)
-    {"Warden of the Tide", "assets/sprites/skeletonSheet.png", 200.0f, false, false,
-     0.65f, 2.65f, 3.05f, 650.0f, 18.0f, 2.2f, 1.05f,
-     {{{ItemType::Gold, 100}, {ItemType::HealthPotion, 2}, {ItemType::ManaPotion, 2}}}},
-    // EnemyType::CursedGuard (heavy armored 4-direction enemy with glowing red visor eyes)
+    // EnemyType::Skeleton — fierce 4-direction dark-iron crypt warrior
+    {"Skeleton", "assets/sprites/skeletonSheet.png", 200.0f, false, true,
+     0.4f, 1.75f, 2.55f, 115.0f, 18.0f, 1.45f, 1.15f,
+     {{{ItemType::Gold, 18}, {ItemType::Bone, 1}, {ItemType::Key, 0}}}},
+    // EnemyType::Goblin — ferocious 4-direction mire goblin raider
+    {"Goblin", "assets/sprites/goblinSheet.png", 200.0f, false, true,
+     0.4f, 1.65f, 3.25f, 95.0f, 14.0f, 1.38f, 0.98f,
+     {{{ItemType::Gold, 18}, {ItemType::Fang, 1}, {ItemType::Key, 0}}}},
+    // EnemyType::ShadowWraith — 4-direction hooded phantom; lure to firelight or burn with Ember Staff
+    {"Shadow Wraith", "assets/sprites/wraithSheet.png", 200.0f, false, true,
+     0.42f, 1.95f, 3.45f, 135.0f, 22.0f, 1.58f, 1.05f,
+     {{{ItemType::Gold, 30}, {ItemType::Fuel, 1}, {ItemType::Bone, 1}}}},
+    // EnemyType::Boss (Warden of the Tide — custom 4-direction Abyssal Sea-Knight Boss)
+    {"Warden of the Tide", "assets/sprites/bossSheet.png", 200.0f, false, true,
+     0.65f, 2.75f, 2.80f, 820.0f, 28.0f, 2.25f, 1.15f,
+     {{{ItemType::Gold, 250}, {ItemType::HealthPotion, 2}, {ItemType::ManaPotion, 2}}}},
+    // EnemyType::CursedGuard — heavy armored Lighthouse knight; Parry -> Riposte breaks his guard
     {"Cursed Guard", "assets/sprites/guardSheet.png", 200.0f, false, true,
-     0.45f, 1.95f, 2.60f, 160.0f, 16.0f, 1.65f, 1.15f,
-     {{{ItemType::Key, 1}, {ItemType::Fuel, 1}, {ItemType::Gold, 20}}}},
+     0.45f, 1.95f, 2.35f, 190.0f, 25.0f, 1.68f, 1.25f,
+     {{{ItemType::Gold, 36}, {ItemType::Fuel, 1}, {ItemType::Key, 0}}}},
 }};
 
 const EnemyDef &GetEnemyDef(EnemyType type)
@@ -361,6 +362,12 @@ void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type)
     enemy.attackCooldown = 0.0f;
     enemy.rangedCooldown = 2.6f;
     enemy.bossPhase = 1;
+    enemy.isElite = false;
+    enemy.isGuarding = false;
+    enemy.guardTimer = 0.0f;
+    enemy.specialCooldown = 2.6f + static_cast<float>(GetRandomValue(0, 140)) * 0.01f;
+    enemy.lungeTimer = 0.0f;
+    enemy.lungeDir = {0.0f, 0.0f, 0.0f};
     enemy.deathTimer = 0.0f;
 
     enemy.patrolWaitTimer = 0.8f + static_cast<float>(GetRandomValue(0, 220)) * 0.01f;
@@ -383,9 +390,32 @@ void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type)
     enemy.hasLastKnownPos = false;
 }
 
-void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy)
+void PromoteEnemyToElite(Enemy &enemy)
+{
+    if (enemy.type == EnemyType::Boss || enemy.isElite)
+        return;
+
+    enemy.isElite = true;
+    enemy.maxHealth *= 1.80f;
+    enemy.health = enemy.maxHealth;
+    enemy.height *= 1.15f;
+    enemy.radius *= 1.08f;
+    enemy.speed *= 1.10f;
+}
+
+void ApplyEnemyNgPlusScaling(Enemy &enemy, int ngPlusLevel)
+{
+    if (ngPlusLevel <= 0)
+        return;
+    float hpMult = 1.0f + static_cast<float>(ngPlusLevel) * 0.55f;
+    enemy.maxHealth *= hpMult;
+    enemy.health = enemy.maxHealth;
+}
+
+void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy, int ngPlusLevel)
 {
     const EnemyDef &def = GetEnemyDef(enemy.type);
+    const float goldNgMult = 1.0f + static_cast<float>(std::max(0, ngPlusLevel)) * 0.45f;
     static constexpr Vector3 OFFSETS[3] = {
         {0.0f, 0.0f, 0.0f},
         {0.34f, 0.0f, 0.12f},
@@ -395,9 +425,23 @@ void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy)
     {
         if (def.drops[i].amount > 0)
         {
+            int amt = def.drops[i].amount;
+            if (def.drops[i].type == ItemType::Gold)
+            {
+                float scaled = static_cast<float>(amt) * goldNgMult * (enemy.isElite ? 3.0f : 1.0f);
+                amt = static_cast<int>(roundf(scaled));
+            }
             Vector3 dropPos = {enemy.position.x + OFFSETS[i].x, 0.0f, enemy.position.z + OFFSETS[i].z};
-            SpawnPickup(pickups, def.drops[i].type, dropPos, def.drops[i].amount);
+            SpawnPickup(pickups, def.drops[i].type, dropPos, amt);
         }
+    }
+
+    if (enemy.isElite)
+    {
+        // Elite Champions yield a hefty Gold bounty + Flask + Fuel
+        int eliteGold = static_cast<int>(roundf(45.0f * goldNgMult));
+        SpawnPickup(pickups, ItemType::Gold, {enemy.position.x, 0.0f, enemy.position.z}, eliteGold);
+        SpawnPickup(pickups, ItemType::HealthPotion, {enemy.position.x - 0.36f, 0.0f, enemy.position.z - 0.24f}, 1);
     }
 }
 
@@ -413,6 +457,9 @@ void StaggerEnemy(Enemy &enemy, float duration, Vector3 attackerPos, float knock
     if (enemy.state == EnemyState::Dead)
         return;
 
+    enemy.isGuarding = false;
+    enemy.guardTimer = 0.0f;
+    enemy.lungeTimer = 0.0f;
     enemy.staggerTimer = fmaxf(enemy.staggerTimer, duration);
     enemy.attackCooldown = fmaxf(enemy.attackCooldown, duration);
     enemy.attackSwinging = false;
@@ -428,34 +475,69 @@ void StaggerEnemy(Enemy &enemy, float duration, Vector3 attackerPos, float knock
 }
 
 bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 attackerPos, float knockbackForce,
-                 bool inFirelight, bool isFireDamage)
+                 bool inFirelight, bool isFireDamage, float *outActualDamage,
+                 bool isHeavyOrGuardBreak, bool *outGuarded, bool *outGuardBroken)
 {
+    if (outGuarded != nullptr)
+        *outGuarded = false;
+    if (outGuardBroken != nullptr)
+        *outGuardBroken = false;
+
     // Ignore already dead enemies and prevent multiple hits from the same swing
-    if (enemy.state == EnemyState::Dead || enemy.lastAttackId == attackId)
+    if (enemy.state == EnemyState::Dead || (attackId >= 0 && enemy.lastAttackId == attackId))
         return false;
 
     // ShadowWraith has Shadow Shroud outside firelight unless burned by firelight / fire magic
     if (enemy.type == EnemyType::ShadowWraith)
     {
         if (inFirelight || isFireDamage)
-            damage *= 1.35f;
+            damage *= 1.40f;
         else
-            damage *= 0.50f;
+            damage *= 0.40f;
     }
 
-    // Bonus riposte damage against staggered enemies
-    if (enemy.staggerTimer > 0.0f)
+    // Cursed Guard Shield Stance: deflects light slashes; breaks on Heavy/Thrust/Fire/Staggered strikes!
+    bool wasGuarded = false;
+    if (enemy.type == EnemyType::CursedGuard && enemy.isGuarding)
     {
-        damage *= 1.5f;
+        if (isHeavyOrGuardBreak || isFireDamage || enemy.staggerTimer > 0.0f)
+        {
+            enemy.isGuarding = false;
+            enemy.guardTimer = 0.0f;
+            enemy.staggerTimer = fmaxf(enemy.staggerTimer, 1.05f);
+            enemy.attackCooldown = fmaxf(enemy.attackCooldown, 1.05f);
+            damage *= 1.25f;
+            if (outGuardBroken != nullptr)
+                *outGuardBroken = true;
+        }
+        else
+        {
+            damage *= 0.25f;
+            wasGuarded = true;
+            if (outGuarded != nullptr)
+                *outGuarded = true;
+        }
+    }
+
+    // Bonus riposte damage against staggered enemies (rewards skill-based Parrying!)
+    if (enemy.staggerTimer > 0.0f && (outGuardBroken == nullptr || !*outGuardBroken))
+    {
+        damage *= 2.0f;
         enemy.staggerTimer = 0.0f;
     }
 
-    enemy.lastAttackId = attackId;
-    enemy.health -= damage;
-    enemy.hitFlashTimer = 0.15f;
+    if (outActualDamage != nullptr)
+        *outActualDamage = damage;
 
-    // Boss has higher knockback resistance
-    float kbScale = (enemy.type == EnemyType::Boss) ? 0.35f : 1.0f;
+    if (attackId >= 0)
+        enemy.lastAttackId = attackId;
+    enemy.health -= damage;
+    enemy.hitFlashTimer = wasGuarded ? 0.06f : 0.15f;
+
+    // Boss & Elites have higher knockback resistance; blocking Cursed Guards barely budge on light hits
+    float kbScale = (enemy.type == EnemyType::Boss) ? 0.35f : (enemy.isElite ? 0.65f : 1.0f);
+    if (wasGuarded)
+        kbScale *= 0.25f;
     Vector3 flatDir = {enemy.position.x - attackerPos.x, 0.0f, enemy.position.z - attackerPos.z};
     if (Vector3LengthSqr(flatDir) > 0.0001f)
     {
@@ -466,6 +548,7 @@ bool DamageEnemy(Enemy &enemy, float damage, int attackId, Vector3 attackerPos, 
     if (enemy.health <= 0.0f)
     {
         enemy.health = 0.0f;
+        enemy.isGuarding = false;
         SetEnemyState(enemy, EnemyState::Dead);
         enemy.deathTimer = 1.2f;
     }
@@ -695,16 +778,34 @@ static bool TryPickPatrolPoint(const Enemy &enemy, const CollisionList &obstacle
 }
 
 EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, float dt,
-                                const CollisionList &obstacles, const NavGrid &navGrid, bool isNight)
+                                const CollisionList &obstacles, const NavGrid &navGrid,
+                                bool isNight, int ngPlusLevel,
+                                const std::vector<FireLight> *fireLights)
 {
     EnemyUpdateResult result{};
     const Vector3 playerPos = player.position;
     const float baseDetectRadius = isNight ? (DETECT_RADIUS + 4.5f) : DETECT_RADIUS;
     const float baseSpeedMult = isNight ? 1.18f : 1.0f;
+    const float ngDamageMult = 1.0f + static_cast<float>(std::max(0, ngPlusLevel)) * 0.30f;
     std::vector<Enemy> pendingSpawns;
 
-    for (auto &enemy : enemies)
+    auto isInFirelight = [&](Vector3 pos) -> bool
     {
+        if (fireLights == nullptr)
+            return false;
+        for (const auto &fl : *fireLights)
+        {
+            float dx = fl.position.x - pos.x;
+            float dz = fl.position.z - pos.z;
+            if (dx * dx + dz * dz <= fl.radius * fl.radius)
+                return true;
+        }
+        return false;
+    };
+
+    for (size_t enemyIdx = 0; enemyIdx < enemies.size(); ++enemyIdx)
+    {
+        Enemy &enemy = enemies[enemyIdx];
         const EnemyDef &def = GetEnemyDef(enemy.type);
         const bool isBoss = (enemy.type == EnemyType::Boss);
         const float detectRadius = isBoss ? 22.0f : baseDetectRadius;
@@ -720,6 +821,16 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
             enemy.attackCooldown -= dt;
         if (enemy.rangedCooldown > 0.0f)
             enemy.rangedCooldown -= dt;
+        if (enemy.specialCooldown > 0.0f)
+            enemy.specialCooldown = fmaxf(0.0f, enemy.specialCooldown - dt);
+        if (enemy.guardTimer > 0.0f)
+        {
+            enemy.guardTimer = fmaxf(0.0f, enemy.guardTimer - dt);
+            if (enemy.guardTimer <= 0.0f)
+                enemy.isGuarding = false;
+        }
+        if (enemy.lungeTimer > 0.0f)
+            enemy.lungeTimer = fmaxf(0.0f, enemy.lungeTimer - dt);
 
         // Boss Phase 2 transition at 50% HP: enraged + summon 2 Shadow Wraith reinforcements
         if (isBoss && enemy.state != EnemyState::Dead && enemy.bossPhase == 1 &&
@@ -735,6 +846,8 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
             {
                 Enemy minion;
                 InitEnemy(minion, Vector3Add(enemy.position, off), EnemyType::ShadowWraith);
+                if (ngPlusLevel > 0)
+                    ApplyEnemyNgPlusScaling(minion, ngPlusLevel);
                 if (!CheckWorldCollision(GetEnemyAABB(minion), obstacles))
                 {
                     EnterChaseState(minion, playerPos);
@@ -802,13 +915,13 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
                     float cs = cosf(rad);
                     float sn = sinf(rad);
                     Vector3 d = {baseDir.x * cs - baseDir.z * sn, baseDir.y, baseDir.x * sn + baseDir.z * cs};
-                    result.shots.push_back({origin, Vector3Normalize(d), 15.0f});
+                    result.shots.push_back({origin, Vector3Normalize(d), 15.0f * ngDamageMult});
                 }
                 enemy.rangedCooldown = 2.7f;
             }
             else
             {
-                result.shots.push_back({origin, baseDir, 14.0f});
+                result.shots.push_back({origin, baseDir, 14.0f * ngDamageMult});
                 enemy.rangedCooldown = 3.3f;
             }
         }
@@ -819,6 +932,11 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
             if (dist <= detectRadius && HasLineOfSight(enemy.position, playerPos, obstacles))
             {
                 EnterChaseState(enemy, playerPos);
+                if (!isBoss)
+                {
+                    result.enemyAggroed = true;
+                    result.aggroPos = enemy.position;
+                }
                 break;
             }
 
@@ -920,6 +1038,51 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
             float targetDist = Vector3Length(toTarget);
             Vector3 dir = (targetDist > 0.001f) ? Vector3Scale(toTarget, 1.0f / targetDist) : Vector3{0.0f, 0.0f, 0.0f};
 
+            // Signature Ability 1: Shadow Wraith Shadow Blink (flanks player when outside Brazier firelight!)
+            if (enemy.type == EnemyType::ShadowWraith && enemy.specialCooldown <= 0.0f &&
+                dist >= 3.6f && dist <= 8.8f && HasLineOfSight(enemy.position, playerPos, obstacles) &&
+                !isInFirelight(enemy.position))
+            {
+                Vector3 toP = (dist > 0.001f) ? Vector3Scale(toPlayer, 1.0f / dist) : Vector3{0.0f, 0.0f, 1.0f};
+                Vector3 side = {-toP.z * enemy.strafeSign, 0.0f, toP.x * enemy.strafeSign};
+                Vector3 blinkCand = {
+                    playerPos.x + side.x * 2.55f - toP.x * 1.15f,
+                    enemy.position.y,
+                    playerPos.z + side.z * 2.55f - toP.z * 1.15f};
+                AABB blinkBox = {
+                    {blinkCand.x - enemy.radius * 1.1f, blinkCand.y, blinkCand.z - enemy.radius * 1.1f},
+                    {blinkCand.x + enemy.radius * 1.1f, blinkCand.y + enemy.height, blinkCand.z + enemy.radius * 1.1f}};
+                if (!CheckWorldCollision(blinkBox, obstacles) && HasLineOfSight(blinkCand, playerPos, obstacles))
+                {
+                    result.wraithBlinked = true;
+                    result.blinkFrom = enemy.position;
+                    result.blinkTo = blinkCand;
+                    enemy.position = blinkCand;
+                    enemy.facingDir = Vector3Normalize({playerPos.x - blinkCand.x, 0.0f, playerPos.z - blinkCand.z});
+                    enemy.specialCooldown = 5.4f;
+                    enemy.strafeSign = -enemy.strafeSign;
+                    break;
+                }
+                enemy.specialCooldown = 1.2f;
+            }
+
+            // Signature Ability 2: Goblin Feral Lunge burst at mid-range
+            if (enemy.type == EnemyType::Goblin && enemy.lungeTimer <= 0.0f &&
+                enemy.specialCooldown <= 0.0f && dist >= 3.0f && dist <= 6.4f &&
+                HasLineOfSight(enemy.position, playerPos, obstacles))
+            {
+                enemy.lungeDir = (dist > 0.001f) ? Vector3Scale(toPlayer, 1.0f / dist) : dir;
+                enemy.lungeTimer = 0.36f;
+                enemy.specialCooldown = 4.2f;
+            }
+
+            if (enemy.lungeTimer > 0.0f)
+            {
+                enemy.facingDir = enemy.lungeDir;
+                MoveEnemyWithCollision(enemy, Vector3Scale(enemy.lungeDir, enemy.speed * speedMult * 1.85f), dt, obstacles);
+                break;
+            }
+
             // Strong multi-directional flanking + pincer separation when approaching the player
             Vector3 flank = {0.0f, 0.0f, 0.0f};
             float lungeBoost = 1.0f;
@@ -947,7 +1110,12 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
             if (Vector3LengthSqr(moveDir) > 0.001f)
             {
                 moveDir = Vector3Normalize(moveDir);
-                enemy.facingDir = moveDir;
+                // Keep enemy visually facing forward/sideways toward target rather than turning its back from ally push
+                Vector3 visualFace = Vector3Add(Vector3Scale(dir, 0.70f), Vector3Scale(flank, 0.90f));
+                if (Vector3LengthSqr(visualFace) > 0.001f)
+                    enemy.facingDir = Vector3Normalize(visualFace);
+                else
+                    enemy.facingDir = moveDir;
             }
 
             Vector3 prevPos = enemy.position;
@@ -967,11 +1135,29 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
                 if (dist > def.attackRange + 0.55f || !HasLineOfSight(enemy.position, playerPos, obstacles))
                 {
                     enemy.isStrafing = false;
+                    enemy.isGuarding = false;
+                    enemy.guardTimer = 0.0f;
                     EnterChaseState(enemy, playerPos);
                     break;
                 }
 
-                if (enemy.attackCooldown <= 0.0f)
+                // Signature Ability 3: Cursed Guard Shield Stance (blocks light slashes; break with Thrust/Axe/Fire!)
+                if (enemy.type == EnemyType::CursedGuard && !enemy.isGuarding &&
+                    enemy.specialCooldown <= 0.0f && enemy.attackCooldown > 0.35f)
+                {
+                    enemy.isGuarding = true;
+                    enemy.guardTimer = 1.65f;
+                    enemy.specialCooldown = 4.5f;
+                    enemy.isStrafing = false;
+                }
+
+                if (enemy.isGuarding)
+                {
+                    enemy.isStrafing = false;
+                    if (dist > 0.001f)
+                        enemy.facingDir = Vector3Scale(toPlayer, 1.0f / dist);
+                }
+                else if (enemy.attackCooldown <= 0.0f)
                 {
                     // Plant feet facing player and start non-looping swing
                     enemy.isStrafing = false;
@@ -1013,7 +1199,9 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
                     if (Vector3LengthSqr(strafeDir) > 0.001f)
                     {
                         strafeDir = Vector3Normalize(strafeDir);
-                        enemy.facingDir = strafeDir;
+                        // Face sideways-forward toward the player during circle-strafe (never turn back in melee!)
+                        enemy.facingDir = Vector3Normalize(Vector3Add(Vector3Scale(tangent, 0.85f),
+                                                                      Vector3Scale(toPlayerDir, 0.35f)));
                         Vector3 prevPos = enemy.position;
                         MoveEnemyWithCollision(enemy, Vector3Scale(strafeDir, enemy.speed * speedMult * 0.82f), dt, obstacles);
                         // If wall blocks strafe, flip orbit direction cleanly
@@ -1041,22 +1229,32 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
                     enemy.attackHitApplied = true;
                     if (dist <= def.attackRange + 0.55f && HasLineOfSight(enemy.position, playerPos, obstacles))
                     {
-                        DamageResult dmgRes = DamagePlayer(player, def.attackDamage, enemy.position);
-                        if (dmgRes == DamageResult::Parried)
+                        float dmgAmount = def.attackDamage * (enemy.isElite ? 1.35f : 1.0f) * ngDamageMult;
+                        DamageResult dmgRes = DamagePlayer(player, dmgAmount, enemy.position);
+                        if (dmgRes == DamageResult::Dodged)
+                        {
+                            result.playerDodged = true;
+                            result.attackerIndex = static_cast<int>(enemyIdx);
+                            result.eventPos = enemy.position;
+                        }
+                        else if (dmgRes == DamageResult::Parried)
                         {
                             StaggerEnemy(enemy, 1.4f, playerPos, 9.5f);
                             result.playerParried = true;
+                            result.attackerIndex = static_cast<int>(enemyIdx);
                             result.eventPos = enemy.position;
                             break;
                         }
                         else if (dmgRes == DamageResult::Blocked)
                         {
                             result.playerBlocked = true;
+                            result.attackerIndex = static_cast<int>(enemyIdx);
                             result.eventPos = enemy.position;
                         }
                         else if (dmgRes == DamageResult::Hit)
                         {
                             result.playerHit = true;
+                            result.attackerIndex = static_cast<int>(enemyIdx);
                             result.eventPos = enemy.position;
                         }
                     }
@@ -1096,8 +1294,10 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
     return result;
 }
 
-void DrawEnemyGroundShadows(const std::vector<Enemy> &enemies)
+void DrawEnemyGroundShadows(const std::vector<Enemy> &enemies, float timeSec,
+                            const LightingSystem *lightingSys)
 {
+    const bool useSoft = (lightingSys != nullptr && lightingSys->shadowTex.id != 0);
     for (const auto &enemy : enemies)
     {
         float alpha = (enemy.state == EnemyState::Dead)
@@ -1108,11 +1308,57 @@ void DrawEnemyGroundShadows(const std::vector<Enemy> &enemies)
 
         float outerR = enemy.radius * 1.28f;
         float innerR = enemy.radius * 0.82f;
-        // Flush contact shadow right on the -0.01f floor plane so boots sit solidly inside their shadow
-        DrawCylinder({enemy.position.x, -0.006f, enemy.position.z}, outerR, outerR, 0.002f, 16,
-                     Fade(BLACK, 0.28f * alpha));
-        DrawCylinder({enemy.position.x, -0.004f, enemy.position.z}, innerR, innerR, 0.002f, 14,
-                     Fade(BLACK, 0.44f * alpha));
+        float baseY = enemy.position.y + 0.005f;
+        if (useSoft)
+        {
+            DrawSoftShadowDecal3D(*lightingSys, enemy.position, outerR * 1.18f, 0.56f * alpha);
+        }
+        else
+        {
+            DrawCylinder({enemy.position.x, baseY, enemy.position.z}, outerR, outerR, 0.002f, 16,
+                         Fade(BLACK, 0.28f * alpha));
+            DrawCylinder({enemy.position.x, baseY + 0.002f, enemy.position.z}, innerR, innerR, 0.002f, 14,
+                         Fade(BLACK, 0.44f * alpha));
+        }
+
+        // Crimson expanding AoE danger telegraph ring during Boss / Cursed Guard / Elite attack windup!
+        if (enemy.state == EnemyState::Attack && enemy.attackSwinging && !enemy.attackHitApplied &&
+            enemy.animFrame < 2 &&
+            (enemy.type == EnemyType::Boss || enemy.type == EnemyType::CursedGuard || enemy.isElite))
+        {
+            const EnemyDef &def = GetEnemyDef(enemy.type);
+            float windupFrac = Clamp((static_cast<float>(enemy.animFrame) +
+                                      (enemy.animSpeed > 0.001f ? enemy.animTimer / enemy.animSpeed : 0.0f)) *
+                                         0.5f,
+                                     0.0f, 1.0f);
+            float maxR = def.attackRange + 0.35f;
+            float fillR = Lerp(outerR * 0.85f, maxR, windupFrac);
+            DrawCylinder({enemy.position.x, baseY + 0.009f, enemy.position.z},
+                         fillR, fillR, 0.002f, 24, Fade(Color{235, 32, 32, 255}, 0.26f + 0.22f * windupFrac));
+            DrawCylinderWires({enemy.position.x, baseY + 0.014f, enemy.position.z},
+                              maxR, maxR, 0.015f, 24, Fade(Color{255, 75, 55, 255}, 0.88f));
+        }
+
+        // Steel-cyan guard ring beneath shielding Cursed Guard so the stance is unmistakable
+        if (enemy.isGuarding && enemy.state != EnemyState::Dead)
+        {
+            float pulse = 0.92f + 0.08f * sinf(timeSec * 8.0f);
+            DrawCylinderWires({enemy.position.x, baseY + 0.02f, enemy.position.z},
+                              outerR * 1.25f * pulse, outerR * 1.25f * pulse, 0.02f, 16,
+                              Fade(Color{135, 225, 255, 255}, 0.88f));
+        }
+
+        // Glowing golden-crimson champion aura ring beneath living Elite enemies
+        if (enemy.isElite && enemy.state != EnemyState::Dead)
+        {
+            float pulse = 0.90f + 0.12f * sinf(timeSec * 4.5f);
+            DrawCylinder({enemy.position.x, baseY + 0.004f, enemy.position.z},
+                         outerR * 1.32f * pulse, outerR * 1.38f * pulse, 0.002f, 20,
+                         Fade(Color{255, 195, 55, 255}, 0.30f));
+            DrawCylinderWires({enemy.position.x, baseY + 0.01f, enemy.position.z},
+                              outerR * 1.35f * pulse, outerR * 1.35f * pulse, 0.01f, 20,
+                              Fade(GOLD, 0.78f));
+        }
     }
 }
 
@@ -1207,10 +1453,10 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
         }
         else
         {
-            // Standard 5x5 sheets (Skeleton, Goblin, ShadowWraith, Boss):
-            // Row 0/1 = 3/4 Front-Right; Row 3 = 3/4 Side-Back-Right -> mirror horizontally for all 6 angles!
-            bool useSideBack = (enemy.facingView >= 2);
-            if (useSideBack)
+            // Standard 5x5 sheets (Skeleton, Goblin, ShadowWraith, Boss) only have Front (Row 1) & Back (Row 3):
+            // Only show Back (Row 3) when genuinely walking away (facingView 4/5); keep Front mirrored for strafing!
+            bool isFacingAway = (enemy.facingView == 4 || enemy.facingView == 5);
+            if (isFacingAway)
             {
                 int col = isWalkingVisual ? frameIdx : 0;
                 srcRect = Rectangle{col * cell, 3.0f * cell, cell, cell};
@@ -1283,9 +1529,11 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
 
     Color baseTint = WHITE;
     if (enemy.type == EnemyType::ShadowWraith)
-        baseTint = (fireBoost > 0.12f) ? Color{235, 205, 255, 245} : Color{155, 90, 255, 190};
+        baseTint = (fireBoost > 0.12f) ? Color{255, 240, 255, 255} : Color{210, 195, 245, 215};
     else if (enemy.type == EnemyType::Boss)
-        baseTint = (enemy.bossPhase >= 2) ? Color{255, 110, 125, 255} : Color{215, 155, 255, 255};
+        baseTint = (enemy.bossPhase >= 2) ? Color{255, 130, 145, 255} : WHITE;
+    else if (enemy.isElite)
+        baseTint = Color{255, 228, 168, 255};
 
     Color tint = lighting ? ApplyAmbientLighting(baseTint, *lighting, fireBoost) : baseTint;
     if (lighting && fogDensity > 0.001f)
@@ -1304,6 +1552,8 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
         tint = Color{255, 115, 115, 255};
     else if (enemy.staggerTimer > 0.0f)
         tint = Color{255, 225, 120, 255};
+    else if (enemy.isGuarding)
+        tint = Color{175, 220, 255, 255}; // Raised steel-shield guard glint
     else if (enemy.state == EnemyState::Attack && enemy.attackSwinging && !enemy.attackHitApplied && enemy.animFrame <= 1)
         tint = Color{255, 210, 135, 255}; // Attack windup telegraph synced to frames 0-1 for parry timing
 

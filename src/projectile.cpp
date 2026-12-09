@@ -6,7 +6,7 @@
 
 void SpawnProjectile(std::vector<Projectile> &projectiles, ProjectileKind kind,
                      Vector3 origin, Vector3 direction, float damage, float knockback,
-                     int attackId, bool fromEnemy)
+                     int attackId, bool fromEnemy, float splashScale)
 {
     Projectile p{};
     p.kind = kind;
@@ -28,7 +28,7 @@ void SpawnProjectile(std::vector<Projectile> &projectiles, ProjectileKind kind,
     else
     {
         p.velocity = Vector3Scale(dir, 13.5f);
-        p.splashRadius = 2.6f;
+        p.splashRadius = 2.6f * fmaxf(0.5f, splashScale);
         p.life = 3.0f;
     }
 
@@ -92,7 +92,8 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
         RayCollision wallHit = RaycastWorld(moveRay, stepLen, world.obstacles);
         float maxDist = wallHit.hit ? wallHit.distance : stepLen;
         Vector3 nextPos = Vector3Add(p.position, step);
-        bool hitFloor = (nextPos.y <= 0.05f);
+        float floorY = GetWorldGroundHeight(world, nextPos.x, nextPos.z);
+        bool hitFloor = (nextPos.y <= floorY + 0.05f);
 
         // Enemy-fired projectile (Boss DarkOrb) checks collision against Player
         if (p.fromEnemy)
@@ -122,7 +123,7 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
             {
                 p.alive = false;
                 events.hitWall = true;
-                events.eventPos = wallHit.hit ? wallHit.point : Vector3{nextPos.x, 0.05f, nextPos.z};
+                events.eventPos = wallHit.hit ? wallHit.point : Vector3{nextPos.x, floorY + 0.05f, nextPos.z};
             }
             else
             {
@@ -154,11 +155,19 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
         }
 
         if (p.kind == ProjectileKind::Fireball)
+        {
             igniteNearbyBraziers(nextPos, 1.35f);
+            Vector3 litPos{};
+            if (TriggerFireballTargetRadius(world, nextPos, 0.95f, litPos))
+            {
+                events.targetIgnited = true;
+                events.targetPos = litPos;
+            }
+        }
 
         if (hitEnemy != nullptr || wallHit.hit || hitFloor)
         {
-            Vector3 impactPos = hitEnemy ? bestEnemyHit.point : (wallHit.hit ? wallHit.point : Vector3{nextPos.x, 0.05f, nextPos.z});
+            Vector3 impactPos = hitEnemy ? bestEnemyHit.point : (wallHit.hit ? wallHit.point : Vector3{nextPos.x, floorY + 0.05f, nextPos.z});
             p.alive = false;
 
             if (p.kind == ProjectileKind::Fireball)
@@ -166,6 +175,20 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
                 events.fireballBurst = true;
                 events.eventPos = impactPos;
                 igniteNearbyBraziers(impactPos, p.splashRadius);
+
+                Vector3 litTargetPos{};
+                if (TriggerFireballTargetRadius(world, impactPos, p.splashRadius, litTargetPos))
+                {
+                    events.targetIgnited = true;
+                    events.targetPos = litTargetPos;
+                }
+
+                Vector3 brokenPos{};
+                if (DamageSecretWallRadius(world, impactPos, p.splashRadius * 0.75f, 2, brokenPos))
+                {
+                    events.secretBroken = true;
+                    events.secretPos = brokenPos;
+                }
 
                 float rSq = p.splashRadius * p.splashRadius;
                 for (auto &enemy : world.enemies)
@@ -186,10 +209,16 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
                             dmg *= 1.25f;
 
                         bool lit = IsPointInBrazierLight(world, enemy.position);
-                        if (DamageEnemy(enemy, dmg, p.attackId, impactPos, p.knockback, lit, true))
+                        bool wasElite = enemy.isElite;
+                        EnemyType eType = enemy.type;
+                        float actualDmg = 0.0f;
+                        if (DamageEnemy(enemy, dmg, p.attackId, impactPos, p.knockback, lit, true, &actualDmg))
                         {
+                            bool killed = (enemy.state == EnemyState::Dead);
                             events.hitEnemy = true;
-                            if (enemy.state == EnemyState::Dead)
+                            events.enemyHits.push_back({enemyCenter, actualDmg, eType, false,
+                                                        eType == EnemyType::ShadowWraith, killed, wasElite});
+                            if (killed)
                                 DropEnemyLoot(world.pickups, enemy);
                         }
                     }
@@ -204,11 +233,22 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
                     if (isNight && lit)
                         dmg *= 1.25f;
 
-                    if (DamageEnemy(*hitEnemy, dmg, p.attackId, p.position, p.knockback, lit, false))
+                    // Crossbow headshot bonus (skill shot to upper 28% of body deals 1.75x CRIT!)
+                    bool headshot = (impactPos.y >= hitEnemy->position.y + hitEnemy->height * 0.72f);
+                    if (headshot)
+                        dmg *= 1.75f;
+
+                    bool wasElite = hitEnemy->isElite;
+                    EnemyType eType = hitEnemy->type;
+                    float actualDmg = 0.0f;
+                    if (DamageEnemy(*hitEnemy, dmg, p.attackId, p.position, p.knockback, lit, false, &actualDmg))
                     {
+                        bool killed = (hitEnemy->state == EnemyState::Dead);
                         events.hitEnemy = true;
                         events.eventPos = impactPos;
-                        if (hitEnemy->state == EnemyState::Dead)
+                        events.enemyHits.push_back({impactPos, actualDmg, eType, headshot,
+                                                    (eType == EnemyType::ShadowWraith && lit), killed, wasElite});
+                        if (killed)
                             DropEnemyLoot(world.pickups, *hitEnemy);
                     }
                 }

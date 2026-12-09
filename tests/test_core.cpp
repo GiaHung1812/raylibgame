@@ -4,6 +4,7 @@
 #include "collisions.h"
 #include "crafting.h"
 #include "item.h"
+#include "lore.h"
 #include "pathfinding.h"
 #include "player.h"
 
@@ -112,20 +113,79 @@ void TestCombatAndCrafting()
     Expect(ConsumeMana(p, 20.0f) && std::fabs(p.mana - 80.0f) < 0.01f, "ConsumeMana deducts mana");
     Expect(RestoreMana(p, 50.0f) && std::fabs(p.mana - p.maxMana) < 0.01f, "RestoreMana clamps to maxMana");
 
-    // Crafting recipe validation & upgrade cap
-    Expect(!TryCraftRecipe(p, 0), "TryCraftRecipe rejects when materials are missing");
-    p.inventory[ItemType::Fang] = 2;
-    p.inventory[ItemType::Gold] = 20;
-    Expect(TryCraftRecipe(p, 0), "TryCraftRecipe crafts Health Potion with sufficient materials");
-    Expect(GetItemCount(p, ItemType::HealthPotion) == 1 && GetItemCount(p, ItemType::Gold) == 10,
-           "Crafting adds output and consumes exact cost");
+    // Gold-driven Shrine of Ember upgrades & escalating costs
+    Expect(!TryCraftRecipe(p, 0), "Shrine rejects purchase when Gold is insufficient");
+    p.inventory[ItemType::Gold] = 100;
+    Expect(TryCraftRecipe(p, 0), "Shrine sells Health Flask for 35 Gold");
+    Expect(GetItemCount(p, ItemType::HealthPotion) == 1 && GetItemCount(p, ItemType::Gold) == 65,
+           "Shrine adds Flask and deducts exact 35 Gold");
 
-    p.inventory[ItemType::Bone] = 20;
-    p.inventory[ItemType::Fang] = 20;
-    p.inventory[ItemType::Gold] = 200;
+    // Escalating Blade upgrade costs up to Lv.5 (index 3 = Temper Ashen Blade)
+    Expect(!p.hasEmberStaff, "Pilgrim begins with Ashen Longsword only (Ember Staff discovered in Crypt)");
+    p.inventory[ItemType::Gold] = 2000;
+    int prevCost = 0;
     for (int i = 0; i < 5; ++i)
-        Expect(TryCraftRecipe(p, 4), "Melee upgrade succeeds up to Lv.5");
-    Expect(IsCraftRecipeMaxed(p, 4) && !TryCraftRecipe(p, 4), "Melee upgrade enforces MAX Lv.5 cap");
+    {
+        int c = GetCraftRecipeGoldCost(p, 3);
+        Expect(c > prevCost, "Blade upgrade Gold cost escalates each level");
+        prevCost = c;
+        Expect(TryCraftRecipe(p, 3), "Blade upgrade succeeds up to Lv.5");
+    }
+    Expect(IsCraftRecipeMaxed(p, 3) && !TryCraftRecipe(p, 3), "Blade upgrade enforces MAX Lv.5 cap");
+
+    // Vitality Vow (index 5) and Iron Ward (index 6)
+    p.inventory[ItemType::Gold] = 1000;
+    Expect(TryCraftRecipe(p, 5) && std::fabs(p.maxHealth - 120.0f) < 0.01f,
+           "Vitality Vow increases Max HP by 20");
+    Expect(TryCraftRecipe(p, 6) && std::fabs(GetArmorDamageMultiplier(p) - 0.90f) < 0.01f,
+           "Iron Ward reduces incoming damage by 10% per rank");
+
+    // Verify Iron Ward damage mitigation on direct player hit
+    p.isBlocking = false;
+    p.parryTimer = 0.0f;
+    p.health = 100.0f;
+    DamageResult wardHit = DamagePlayer(p, 20.0f);
+    Expect(wardHit == DamageResult::Hit && std::fabs(p.health - 82.0f) < 0.01f,
+           "DamagePlayer applies Iron Ward 10% damage reduction");
+
+    // Quickstep Dodge i-frames, cooldown & backstep fallback
+    Expect(TryStartPlayerDodge(p, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}),
+           "TryStartPlayerDodge succeeds off cooldown");
+    Expect(p.dodgeDir.z > 0.9f, "Dodge with zero move input backsteps opposite camera forward");
+    Expect(!TryStartPlayerDodge(p, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}),
+           "TryStartPlayerDodge rejects double-dodge during cooldown");
+    DamageResult dodgeHit = DamagePlayer(p, 40.0f);
+    Expect(dodgeHit == DamageResult::Dodged && std::fabs(p.health - 82.0f) < 0.01f,
+           "DamagePlayer grants 0 damage (Dodged) during Quickstep i-frames");
+}
+
+void TestLoreAndStory()
+{
+    Expect(GetIntroParagraphCount() == 3, "Story prologue contains 3 intro paragraphs");
+    for (int z = 0; z < 4; ++z)
+    {
+        const ZoneStoryInfo &zi = GetZoneStoryInfo(z);
+        Expect(zi.title[0] != '\0' && zi.subtitle[0] != '\0', "Zone story info has title and subtitle");
+        for (int k = 0; k < 3; ++k)
+        {
+            const LoreEntry &e = GetZoneLoreEntry(z, k);
+            Expect(e.zoneIndex == z && e.title[0] != '\0' && e.body[0] != '\0',
+                   "Every zone lore tablet has valid title and body");
+        }
+        const char *obj = GetCurrentObjectiveText(z, z, false, 0);
+        Expect(obj[0] != '\0', "Current objective text is non-empty for every zone");
+    }
+
+    KeeperDialogue dStart = GetKeeperDialogue(0, false, 0);
+    KeeperDialogue dBoss = GetKeeperDialogue(3, true, 0);
+    KeeperDialogue dNg = GetKeeperDialogue(0, false, 1);
+    Expect(dStart.line1[0] != '\0' && dBoss.line1[0] != '\0' && dNg.line1[0] != '\0',
+           "Ash-Keeper dialogue stages provide valid narrative text");
+
+    Expect(ComputePilgrimRank(0, 11, 3, 0) == 'S', "Flawless explorer run earns Pilgrim Rank S");
+    Expect(ComputePilgrimRank(2, 8, 2, 0) == 'A', "Strong veteran run earns Pilgrim Rank A");
+    Expect(ComputePilgrimRank(4, 6, 2, 0) == 'B', "Steady pilgrim run earns Pilgrim Rank B");
+    Expect(ComputePilgrimRank(9, 1, 0, 0) == 'C', "Rough survival run earns Pilgrim Rank C");
 }
 } // namespace
 
@@ -134,6 +194,7 @@ int main()
     TestCollisions();
     TestPathfinding();
     TestCombatAndCrafting();
+    TestLoreAndStory();
 
     std::printf("Unit tests finished: %d passed, %d failed\n", g_passed, g_failed);
     return (g_failed == 0) ? 0 : 1;

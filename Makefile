@@ -61,7 +61,7 @@ else
 endif
 
 TEST_TARGET := $(OBJ_DIR)/test_core$(EXT)
-TEST_SRCS   := tests/test_core.cpp src/collisions.cpp src/pathfinding.cpp src/player.cpp src/item.cpp src/crafting.cpp
+TEST_SRCS   := tests/test_core.cpp src/collisions.cpp src/pathfinding.cpp src/player.cpp src/item.cpp src/crafting.cpp src/lore.cpp
 
 test: | $(OBJ_DIR)
 	$(CXX) $(CXXFLAGS) $(TEST_SRCS) -o $(TEST_TARGET) $(LDFLAGS) $(LDLIBS)

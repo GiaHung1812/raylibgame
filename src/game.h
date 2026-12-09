@@ -8,7 +8,9 @@
 #include "camera.h"
 #include "enemy.h"
 #include "lighting.h"
+#include "lore.h"
 #include "player.h"
+#include "postfx.h"
 #include "projectile.h"
 #include "weapon.h"
 #include "world.h"
@@ -16,8 +18,13 @@
 enum class GameState
 {
     Title,
+    Intro,
     Playing,
+    Paused,
     Crafting,
+    ReadingLore,
+    Codex,
+    NpcDialogue,
     Victory,
     DeadScene
 };
@@ -25,12 +32,25 @@ enum class GameState
 enum class InteractHint
 {
     None,
+    BloodstainRecover,
+    StaffAltarClaim,
+    KeeperTalk,
+    ChestCanOpen,
+    LoreTabletRead,
     BrazierCanLight,
     BrazierNeedFuel,
     BrazierRainBlocked,
     DoorNeedKey,
     DoorCanOpen,
     Portal
+};
+
+struct DroppedGold
+{
+    bool active = false;
+    int zoneIndex = 0;
+    Vector3 position{};
+    int amount = 0;
 };
 
 struct ZoneConfig
@@ -49,6 +69,16 @@ struct ZoneState
     bool cleared = false;
 };
 
+enum class SparkStyle
+{
+    Spark = 0,
+    BloodDrop,
+    BoneShard,
+    ArmorShard,
+    SpectralWisp,
+    WoodShard
+};
+
 struct CombatSpark
 {
     Vector3 position{};
@@ -57,6 +87,11 @@ struct CombatSpark
     float maxLife = 0.28f;
     Color color = GOLD;
     float size = 0.022f;
+    SparkStyle style = SparkStyle::Spark;
+    float angle = 0.0f;
+    float spinSpeed = 0.0f;
+    float gravity = 11.0f;
+    bool landed = false;
 };
 
 struct SlashArc
@@ -73,6 +108,16 @@ struct SlashArc
     bool isThrust = false;
 };
 
+struct FloatingNumber
+{
+    Vector3 worldPos{};
+    std::string text;
+    Color color = WHITE;
+    float life = 0.0f;
+    float maxLife = 0.85f;
+    float scale = 1.0f;
+};
+
 struct Game
 {
     std::vector<ZoneState> zones;
@@ -85,11 +130,39 @@ struct Game
     WeatherState weather{};
     AtmosphereLighting lighting{};
     LightingSystem lightingSys{};
+    WorldAssets worldAssets{};
+    PostFxSystem postFx{};
     Texture2D portalTexture{};
     std::vector<EnemySprite> enemySprites;
     std::vector<CombatSpark> sparks;
     std::vector<SlashArc> slashArcs;
+    std::vector<FloatingNumber> floatingNumbers;
     std::vector<Projectile> projectiles;
+
+    DroppedGold droppedGold{};
+    int activeLoreId = -1;
+    int codexSelectedLore = 0;
+    int deathCount = 0;
+    int totalKills = 0;
+    int secretsFound = 0;
+    int ngPlusLevel = 0;
+    int highestZoneReached = 0;
+    float mouseSensitivity = 0.0025f;
+    int visualMode = 0; // 0=Hybrid (Glow+PS1 Dither), 1=Modern Glow, 2=Heavy PS1 Retro
+    float lightningFlash = 0.0f;
+    float lightningCooldown = 9.0f;
+    float screenAberration = 0.0f;
+    float portalProximity = 0.0f;
+    float fadeBlack = 0.0f;
+    float letterboxAmount = 0.0f;
+    float bossCutsceneTimer = 0.0f;
+    Vector3 bossCutsceneTarget = {0.0f, 0.0f, 0.0f};
+    bool shouldQuit = false;
+    std::array<bool, LORE_ENTRY_COUNT> loreDiscovered{};
+    float zoneBannerTimer = 0.0f;
+    std::string dialogueText;
+    float dialogueTimer = 0.0f;
+    bool bossIntroSpoken = false;
 
     GameState state = GameState::Title;
     InteractHint interactHint = InteractHint::None;
@@ -109,9 +182,13 @@ struct Game
 
 void InitGame(Game &game);
 void ResetGame(Game &game);
+void StartNewGamePlus(Game &game);
+bool IsLoreDiscovered(const Game &game, int loreId);
+int CountDiscoveredLore(const Game &game);
 void EnsureZoneInitialized(Game &game, int zoneIndex);
 void UnloadGame(Game &game);
 void UpdateGame(Game &game, float dt);
 void DrawGame3D(const Game &game);
+void DrawGameScene(Game &game);
 ZoneState &GetActiveZone(Game &game);
 const ZoneState &GetActiveZone(const Game &game);

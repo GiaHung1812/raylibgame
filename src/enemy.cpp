@@ -19,26 +19,34 @@ constexpr int FACING_HYSTERESIS_FRAMES = 5;
 static constexpr size_t ENEMY_TYPE_COUNT = static_cast<size_t>(EnemyType::Count);
 
 static const std::array<EnemyDef, ENEMY_TYPE_COUNT> ENEMY_DEFS = {{
-    // EnemyType::Skeleton — fierce 4-direction dark-iron crypt warrior
-    {"Skeleton", "assets/sprites/skeletonSheet.png", 200.0f, false, true,
+    // EnemyType::Skeleton — fierce 4-direction Pirate Skeleton Raider
+    {"Pirate Skeleton", "assets/sprites/skeletonSheet.png", 200.0f, false, true,
      0.4f, 1.75f, 2.55f, 115.0f, 18.0f, 1.45f, 1.15f,
      {{{ItemType::Gold, 18}, {ItemType::Bone, 1}, {ItemType::Key, 0}}}},
-    // EnemyType::Goblin — ferocious 4-direction mire goblin raider
-    {"Goblin", "assets/sprites/goblinSheet.png", 200.0f, false, true,
+    // EnemyType::Goblin — ferocious 4-direction Bilge Goblin cutthroat
+    {"Bilge Goblin", "assets/sprites/goblinSheet.png", 200.0f, false, true,
      0.4f, 1.65f, 3.25f, 95.0f, 14.0f, 1.38f, 0.98f,
      {{{ItemType::Gold, 18}, {ItemType::Fang, 1}, {ItemType::Key, 0}}}},
-    // EnemyType::ShadowWraith — 4-direction hooded phantom; lure to firelight or burn with Ember Staff
+    // EnemyType::ShadowWraith — 4-direction phantom corsair; lure to candlelight or burn with Ember Staff
     {"Shadow Wraith", "assets/sprites/wraithSheet.png", 200.0f, false, true,
      0.42f, 1.95f, 3.45f, 135.0f, 22.0f, 1.58f, 1.05f,
-     {{{ItemType::Gold, 30}, {ItemType::Fuel, 1}, {ItemType::Bone, 1}}}},
-    // EnemyType::Boss (Warden of the Tide — custom 4-direction Abyssal Sea-Knight Boss)
-    {"Warden of the Tide", "assets/sprites/bossSheet.png", 200.0f, false, true,
+     {{{ItemType::Gold, 34}, {ItemType::ManaPotion, 0}, {ItemType::Bone, 1}}}},
+    // EnemyType::Boss (unused/removed — slot preserved for savefile enum compatibility)
+    {"Removed", "", 200.0f, false, true,
      0.65f, 2.75f, 2.80f, 820.0f, 28.0f, 2.25f, 1.15f,
      {{{ItemType::Gold, 250}, {ItemType::HealthPotion, 2}, {ItemType::ManaPotion, 2}}}},
-    // EnemyType::CursedGuard — heavy armored Lighthouse knight; Parry -> Riposte breaks his guard
-    {"Cursed Guard", "assets/sprites/guardSheet.png", 200.0f, false, true,
+    // EnemyType::CursedGuard — heavy Royal Armada Morion Guard; Parry -> Riposte breaks his shield
+    {"Royal Cursed Guard", "assets/sprites/guardSheet.png", 200.0f, false, true,
      0.45f, 1.95f, 2.35f, 190.0f, 25.0f, 1.68f, 1.25f,
-     {{{ItemType::Gold, 36}, {ItemType::Fuel, 1}, {ItemType::Key, 0}}}},
+     {{{ItemType::Gold, 42}, {ItemType::HealthPotion, 0}, {ItemType::Key, 0}}}},
+    // EnemyType::AshCultist — ranged Skull Wizard hexer; fires parry-reflectable Dark Orbs!
+    {"Skull Wizard", "assets/sprites/skullWizardSheet.png", 200.0f, false, true,
+     0.40f, 1.88f, 2.85f, 125.0f, 16.0f, 1.55f, 1.22f,
+     {{{ItemType::Gold, 36}, {ItemType::ManaPotion, 0}, {ItemType::Bone, 1}}}},
+    // EnemyType::CryptBrute — massive Armored Executioner with Crimson Unblockable overhead smash!
+    {"Armada Executioner", "assets/sprites/bruteSheet.png", 200.0f, false, true,
+     0.52f, 2.16f, 2.18f, 260.0f, 32.0f, 1.95f, 1.45f,
+     {{{ItemType::Gold, 58}, {ItemType::HealthPotion, 0}, {ItemType::Bone, 1}}}},
 }};
 
 const EnemyDef &GetEnemyDef(EnemyType type)
@@ -47,6 +55,25 @@ const EnemyDef &GetEnemyDef(EnemyType type)
     if (idx >= ENEMY_TYPE_COUNT)
         idx = 0;
     return ENEMY_DEFS[idx];
+}
+
+const char *GetEnemyDisplayName(const Enemy &enemy)
+{
+    if (enemy.isMiniBoss)
+    {
+        switch (enemy.miniBossId)
+        {
+        case 1:
+            return "Captain Blackwake";
+        case 2:
+            return "Inquisitor Salazar";
+        case 3:
+            return "Madame Bellamy";
+        default:
+            break;
+        }
+    }
+    return GetEnemyDef(enemy.type).name;
 }
 
 struct EnemyAnimClip
@@ -178,28 +205,28 @@ static void UpdateEnemyAnimation(Enemy &enemy, float dt)
     }
 }
 
-static void ComputeSpriteFootPadding(const Color *pixels, int imgW, int imgH, float cellSize,
+static void ComputeSpriteFootPadding(const Color *pixels, int imgW, int imgH, float cellW, float cellH,
                                      std::array<std::array<float, 5>, 6> &outPad)
 {
     for (auto &rowArr : outPad)
         rowArr.fill(0.0f);
 
-    if (!pixels || imgW <= 0 || imgH <= 0 || cellSize <= 1.0f)
+    if (!pixels || imgW <= 0 || imgH <= 0 || cellW <= 1.0f || cellH <= 1.0f)
         return;
 
-    int rows = std::min(6, std::max(1, static_cast<int>(roundf(static_cast<float>(imgH) / cellSize))));
-    int cols = std::min(5, std::max(1, static_cast<int>(roundf(static_cast<float>(imgW) / cellSize))));
+    int rows = std::min(6, std::max(1, static_cast<int>(roundf(static_cast<float>(imgH) / cellH))));
+    int cols = std::min(5, std::max(1, static_cast<int>(roundf(static_cast<float>(imgW) / cellW))));
 
     for (int r = 0; r < rows; ++r)
     {
-        int y0 = static_cast<int>(floorf(static_cast<float>(r) * cellSize));
-        int y1 = std::min(imgH - 1, static_cast<int>(floorf(static_cast<float>(r + 1) * cellSize)) - 1);
-        int cellH = std::max(1, y1 - y0 + 1);
+        int y0 = static_cast<int>(floorf(static_cast<float>(r) * cellH));
+        int y1 = std::min(imgH - 1, static_cast<int>(floorf(static_cast<float>(r + 1) * cellH)) - 1);
+        int cellHeightPx = std::max(1, y1 - y0 + 1);
 
         for (int c = 0; c < cols; ++c)
         {
-            int x0 = static_cast<int>(floorf(static_cast<float>(c) * cellSize));
-            int x1 = std::min(imgW - 1, static_cast<int>(floorf(static_cast<float>(c + 1) * cellSize)) - 1);
+            int x0 = static_cast<int>(floorf(static_cast<float>(c) * cellW));
+            int x1 = std::min(imgW - 1, static_cast<int>(floorf(static_cast<float>(c + 1) * cellW)) - 1);
 
             int maxOpaqueY = -1;
             for (int y = y1; y >= y0; --y)
@@ -220,13 +247,13 @@ static void ComputeSpriteFootPadding(const Color *pixels, int imgW, int imgH, fl
             {
                 int bottomPadPx = y1 - maxOpaqueY;
                 outPad[static_cast<size_t>(r)][static_cast<size_t>(c)] =
-                    Clamp(static_cast<float>(bottomPadPx) / static_cast<float>(cellH), 0.0f, 0.45f);
+                    Clamp(static_cast<float>(bottomPadPx) / static_cast<float>(cellHeightPx), 0.0f, 0.45f);
             }
         }
     }
 }
 
-static Texture2D LoadSpriteTextureAndPadding(Image &img, bool removeBlackBg, float cellSize,
+static Texture2D LoadSpriteTextureAndPadding(Image &img, bool removeBlackBg, float cellW, float cellH,
                                              std::array<std::array<float, 5>, 6> &outPad)
 {
     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
@@ -284,7 +311,7 @@ static Texture2D LoadSpriteTextureAndPadding(Image &img, bool removeBlackBg, flo
         }
     }
 
-    ComputeSpriteFootPadding(pixels, w, h, cellSize, outPad);
+    ComputeSpriteFootPadding(pixels, w, h, cellW, cellH, outPad);
 
     Texture2D tex = LoadTextureFromImage(img);
     if (tex.id != 0 && removeBlackBg)
@@ -296,12 +323,24 @@ static Texture2D LoadSpriteTextureAndPadding(Image &img, bool removeBlackBg, flo
 EnemySprite LoadEnemySprite(const char *imagePath, float baseFrameHeight, bool removeBlackBg)
 {
     EnemySprite sprite{};
-    sprite.baseFrameHeight = (baseFrameHeight > 0.0f) ? baseFrameHeight : 1.0f;
+    sprite.baseFrameHeight = (baseFrameHeight > 0.0f) ? baseFrameHeight : 200.0f;
+    sprite.cellW = sprite.baseFrameHeight;
+    sprite.cellH = sprite.baseFrameHeight;
+
+    if (imagePath == nullptr || imagePath[0] == '\0')
+        return sprite;
 
     Image img = LoadImage(imagePath);
     if (img.data != nullptr)
     {
-        sprite.texture = LoadSpriteTextureAndPadding(img, removeBlackBg, sprite.baseFrameHeight, sprite.cellFootPad);
+        // Auto-detect exact 5x6 grid cell size so BOTH 1000x1200 and high-res 1856x2227 sheets slice seamlessly!
+        if (img.width >= 5 && img.height >= 6)
+        {
+            sprite.cellW = static_cast<float>(img.width) / 5.0f;
+            sprite.cellH = static_cast<float>(img.height) / 6.0f;
+            sprite.baseFrameHeight = sprite.cellH;
+        }
+        sprite.texture = LoadSpriteTextureAndPadding(img, removeBlackBg, sprite.cellW, sprite.cellH, sprite.cellFootPad);
         UnloadImage(img);
     }
 
@@ -363,11 +402,17 @@ void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type)
     enemy.rangedCooldown = 2.6f;
     enemy.bossPhase = 1;
     enemy.isElite = false;
+    enemy.isMiniBoss = false;
+    enemy.miniBossId = 0;
     enemy.isGuarding = false;
     enemy.guardTimer = 0.0f;
     enemy.specialCooldown = 2.6f + static_cast<float>(GetRandomValue(0, 140)) * 0.01f;
     enemy.lungeTimer = 0.0f;
     enemy.lungeDir = {0.0f, 0.0f, 0.0f};
+    enemy.burnTimer = 0.0f;
+    enemy.burnTickAccum = 0.0f;
+    enemy.currentSwingUnblockable = false;
+    enemy.swingCounter = 0;
     enemy.deathTimer = 0.0f;
 
     enemy.patrolWaitTimer = 0.8f + static_cast<float>(GetRandomValue(0, 220)) * 0.01f;
@@ -401,6 +446,49 @@ void PromoteEnemyToElite(Enemy &enemy)
     enemy.height *= 1.15f;
     enemy.radius *= 1.08f;
     enemy.speed *= 1.10f;
+}
+
+void PromoteEnemyToMiniBoss(Enemy &enemy, int zoneIndex)
+{
+    if (enemy.type == EnemyType::Boss)
+        return;
+
+    enemy.isElite = true;
+    enemy.isMiniBoss = true;
+    enemy.miniBossId = std::max(1, std::min(3, zoneIndex + 1));
+    if (enemy.miniBossId == 1)
+    {
+        // Zone I: Vaelor, Crypt Executioner
+        enemy.maxHealth = 420.0f;
+        enemy.height = 2.48f;
+        enemy.radius = 0.58f;
+        enemy.speed = 2.38f;
+    }
+    else if (enemy.miniBossId == 2)
+    {
+        // Zone II: Malakor the Tidecaller (3-bolt fan volley high cultist!)
+        enemy.maxHealth = 380.0f;
+        enemy.height = 2.28f;
+        enemy.radius = 0.48f;
+        enemy.speed = 3.05f;
+        enemy.rangedCooldown = 1.6f;
+    }
+    else
+    {
+        // Zone III: Lady Nyx, Ossuary Wraith
+        enemy.maxHealth = 440.0f;
+        enemy.height = 2.35f;
+        enemy.radius = 0.50f;
+        enemy.speed = 3.65f;
+    }
+    enemy.health = enemy.maxHealth;
+}
+
+void ApplyBurnToEnemy(Enemy &enemy, float duration)
+{
+    if (enemy.state == EnemyState::Dead)
+        return;
+    enemy.burnTimer = fmaxf(enemy.burnTimer, duration);
 }
 
 void ApplyEnemyNgPlusScaling(Enemy &enemy, int ngPlusLevel)
@@ -438,10 +526,12 @@ void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy, int ngPlusL
 
     if (enemy.isElite)
     {
-        // Elite Champions yield a hefty Gold bounty + Flask + Fuel
-        int eliteGold = static_cast<int>(roundf(45.0f * goldNgMult));
+        // Elite Champions & Mini-Bosses yield a hefty Gold bounty + Flask
+        int eliteGold = static_cast<int>(roundf((enemy.isMiniBoss ? 120.0f : 45.0f) * goldNgMult));
         SpawnPickup(pickups, ItemType::Gold, {enemy.position.x, 0.0f, enemy.position.z}, eliteGold);
         SpawnPickup(pickups, ItemType::HealthPotion, {enemy.position.x - 0.36f, 0.0f, enemy.position.z - 0.24f}, 1);
+        if (enemy.isMiniBoss)
+            SpawnPickup(pickups, ItemType::ManaPotion, {enemy.position.x + 0.36f, 0.0f, enemy.position.z + 0.22f}, 1);
     }
 }
 
@@ -585,12 +675,19 @@ static Vector3 ComputeSeparation(const Enemy &self, const std::vector<Enemy> &en
 
 static void TranslateEnemyWithCollision(Enemy &enemy, Vector3 delta, const CollisionList &obstacles)
 {
+    auto collides = [&]() -> bool
+    {
+        AABB box = GetEnemyAABB(enemy);
+        box.min.y += 0.04f; // ignore flush floor contact when walking across 2nd-floor slabs/stairs
+        return CheckWorldCollision(box, obstacles);
+    };
+
     enemy.position.x += delta.x;
-    if (CheckWorldCollision(GetEnemyAABB(enemy), obstacles))
+    if (collides())
         enemy.position.x -= delta.x;
 
     enemy.position.z += delta.z;
-    if (CheckWorldCollision(GetEnemyAABB(enemy), obstacles))
+    if (collides())
         enemy.position.z -= delta.z;
 }
 
@@ -832,6 +929,36 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
         if (enemy.lungeTimer > 0.0f)
             enemy.lungeTimer = fmaxf(0.0f, enemy.lungeTimer - dt);
 
+        // Burn DoT (from Cinder Cleave, Ember Nova, Fireball, Oil Barrels, Ash-Step Ring, or Lava!)
+        if (enemy.state != EnemyState::Dead && enemy.burnTimer > 0.0f)
+        {
+            enemy.burnTimer = fmaxf(0.0f, enemy.burnTimer - dt);
+            enemy.burnTickAccum += dt;
+            if (enemy.burnTickAccum >= 0.45f)
+            {
+                enemy.burnTickAccum -= 0.45f;
+                float burnTickDmg = 5.5f;
+                if (enemy.type == EnemyType::ShadowWraith)
+                    burnTickDmg *= 1.4f;
+                enemy.health -= burnTickDmg;
+                enemy.hitFlashTimer = fmaxf(enemy.hitFlashTimer, 0.05f);
+                if (enemy.health <= 0.0f)
+                {
+                    enemy.health = 0.0f;
+                    enemy.isGuarding = false;
+                    SetEnemyState(enemy, EnemyState::Dead);
+                    enemy.deathTimer = 1.2f;
+                    result.burnKilled = true;
+                    result.burnKillPos = enemy.position;
+                    if (enemy.isMiniBoss)
+                    {
+                        result.miniBossDefeated = true;
+                        result.defeatedMiniBossId = enemy.miniBossId;
+                    }
+                }
+            }
+        }
+
         // Boss Phase 2 transition at 50% HP: enraged + summon 2 Shadow Wraith reinforcements
         if (isBoss && enemy.state != EnemyState::Dead && enemy.bossPhase == 1 &&
             enemy.health <= enemy.maxHealth * 0.5f)
@@ -888,6 +1015,10 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
         Vector3 toPlayer = {playerPos.x - enemy.position.x, 0.0f, playerPos.z - enemy.position.z};
         float dist = Vector3Length(toPlayer);
 
+        // Open-world CPU optimization: sleep distant Idle non-boss enemies beyond 34m
+        if (!isBoss && enemy.state == EnemyState::Idle && dist > 34.0f)
+            continue;
+
         // Keep minimum spacing from the player camera without pushing into walls
         float minSep = isBoss ? 1.35f : MIN_PLAYER_SEPARATION;
         if (dist < minSep)
@@ -898,15 +1029,18 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
             dist = Vector3Length(toPlayer);
         }
 
-        // Boss DarkOrb ranged volleys while chasing at mid/long range
-        if (isBoss && enemy.state == EnemyState::Chase && enemy.rangedCooldown <= 0.0f &&
-            dist >= 3.8f && dist <= 20.0f && HasLineOfSight(enemy.position, playerPos, obstacles))
+        // Boss & Ash Cultist DarkOrb ranged volleys while chasing at mid/long range
+        const bool isRangedCaster = isBoss || (enemy.type == EnemyType::AshCultist);
+        if (isRangedCaster && enemy.state == EnemyState::Chase && enemy.rangedCooldown <= 0.0f &&
+            dist >= (isBoss ? 3.8f : 3.2f) && dist <= (isBoss ? 20.0f : 13.5f) &&
+            HasLineOfSight(enemy.position, playerPos, obstacles))
         {
             Vector3 origin = {enemy.position.x, enemy.position.y + enemy.height * 0.65f, enemy.position.z};
-            Vector3 target = {playerPos.x, playerPos.y + 1.25f, playerPos.z};
+            Vector3 target = {playerPos.x, playerPos.y + 1.22f, playerPos.z};
             Vector3 baseDir = Vector3Normalize(Vector3Subtract(target, origin));
+            enemy.facingDir = Vector3Normalize({toPlayer.x, 0.0f, toPlayer.z});
 
-            if (enemy.bossPhase >= 2)
+            if ((isBoss && enemy.bossPhase >= 2) || (enemy.isMiniBoss && enemy.type == EnemyType::AshCultist))
             {
                 static constexpr float SPREAD_DEG[3] = {-13.0f, 0.0f, 13.0f};
                 for (float deg : SPREAD_DEG)
@@ -917,12 +1051,13 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
                     Vector3 d = {baseDir.x * cs - baseDir.z * sn, baseDir.y, baseDir.x * sn + baseDir.z * cs};
                     result.shots.push_back({origin, Vector3Normalize(d), 15.0f * ngDamageMult});
                 }
-                enemy.rangedCooldown = 2.7f;
+                enemy.rangedCooldown = isBoss ? 2.7f : 2.9f;
             }
             else
             {
-                result.shots.push_back({origin, baseDir, 14.0f * ngDamageMult});
-                enemy.rangedCooldown = 3.3f;
+                float boltDmg = (enemy.type == EnemyType::AshCultist) ? 16.0f : 14.0f;
+                result.shots.push_back({origin, baseDir, boltDmg * ngDamageMult});
+                enemy.rangedCooldown = (enemy.type == EnemyType::AshCultist) ? 2.35f : 3.3f;
             }
         }
 
@@ -1066,14 +1201,36 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
                 enemy.specialCooldown = 1.2f;
             }
 
-            // Signature Ability 2: Goblin Feral Lunge burst at mid-range
-            if (enemy.type == EnemyType::Goblin && enemy.lungeTimer <= 0.0f &&
-                enemy.specialCooldown <= 0.0f && dist >= 3.0f && dist <= 6.4f &&
-                HasLineOfSight(enemy.position, playerPos, obstacles))
+            // Signature Ability 2: Goblin Feral Lunge & Crypt Brute Bull Charge!
+            if ((enemy.type == EnemyType::Goblin || enemy.type == EnemyType::CryptBrute) &&
+                enemy.lungeTimer <= 0.0f && enemy.specialCooldown <= 0.0f &&
+                dist >= 3.0f && dist <= 6.8f && HasLineOfSight(enemy.position, playerPos, obstacles))
             {
                 enemy.lungeDir = (dist > 0.001f) ? Vector3Scale(toPlayer, 1.0f / dist) : dir;
-                enemy.lungeTimer = 0.36f;
-                enemy.specialCooldown = 4.2f;
+                enemy.lungeTimer = (enemy.type == EnemyType::CryptBrute) ? 0.42f : 0.36f;
+                enemy.specialCooldown = (enemy.type == EnemyType::CryptBrute) ? 5.2f : 4.2f;
+            }
+
+            // Signature Ability 4: Ash Cultist Kiting & Ranged Strafe (keeps spellcasting distance!)
+            if (enemy.type == EnemyType::AshCultist && HasLineOfSight(enemy.position, playerPos, obstacles) &&
+                dist >= 2.2f && dist <= 10.5f)
+            {
+                Vector3 toP = (dist > 0.001f) ? Vector3Scale(toPlayer, 1.0f / dist) : Vector3{0.0f, 0.0f, 1.0f};
+                Vector3 perp = {-toP.z * enemy.strafeSign, 0.0f, toP.x * enemy.strafeSign};
+                float radial = (dist < 5.0f) ? -0.78f : ((dist > 8.6f) ? 0.45f : 0.0f);
+                Vector3 kiteDir = Vector3Add(Vector3Scale(perp, 0.85f), Vector3Scale(toP, radial));
+                Vector3 sep = ComputeSeparation(enemy, enemies);
+                kiteDir = Vector3Add(kiteDir, Vector3Scale(sep, 0.9f));
+                if (Vector3LengthSqr(kiteDir) > 0.001f)
+                {
+                    kiteDir = Vector3Normalize(kiteDir);
+                    enemy.facingDir = toP;
+                    Vector3 prevPos = enemy.position;
+                    MoveEnemyWithCollision(enemy, Vector3Scale(kiteDir, enemy.speed * speedMult * 0.88f), dt, obstacles);
+                    if (dt > 0.001f && Vector3DistanceSqr(prevPos, enemy.position) < 0.00004f)
+                        enemy.strafeSign = -enemy.strafeSign;
+                }
+                break;
             }
 
             if (enemy.lungeTimer > 0.0f)
@@ -1165,11 +1322,26 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
                         enemy.facingDir = Vector3Scale(toPlayer, 1.0f / dist);
                     enemy.attackSwinging = true;
                     enemy.attackHitApplied = false;
+                    enemy.swingCounter++;
+
+                    // Crypt Brute (every 2nd smash), Mini-Bosses (every 3rd), and Boss Phase 2 (every 3rd)
+                    // unleash a CRIMSON UNBLOCKABLE strike that forces a Dodge [SPACE]!
+                    enemy.currentSwingUnblockable =
+                        (enemy.type == EnemyType::CryptBrute && (enemy.swingCounter % 2 == 0)) ||
+                        (enemy.isMiniBoss && (enemy.swingCounter % 3 == 0)) ||
+                        (isBoss && enemy.bossPhase >= 2 && (enemy.swingCounter % 3 == 0));
+                    if (enemy.currentSwingUnblockable)
+                    {
+                        result.unblockableTelegraph = true;
+                        result.eventPos = enemy.position;
+                    }
+
                     const EnemyAnimClip &atkClip = GetAnimClip(enemy.type, EnemyState::Attack);
                     enemy.animFrame = 0;
                     enemy.animFrameCount = static_cast<int>(atkClip.frames.size());
                     enemy.animTimer = 0.0f;
-                    enemy.animSpeed = atkClip.speed;
+                    // Give unblockable heavy smashes a slightly slower, ultra-readable windup (~0.36s)
+                    enemy.animSpeed = enemy.currentSwingUnblockable ? (atkClip.speed * 1.45f) : atkClip.speed;
                     enemy.animLoop = false;
                 }
                 else if (enemy.attackCooldown > 0.22f && (!isBoss || enemy.bossPhase >= 2))
@@ -1230,7 +1402,9 @@ EnemyUpdateResult UpdateEnemies(std::vector<Enemy> &enemies, Player &player, flo
                     if (dist <= def.attackRange + 0.55f && HasLineOfSight(enemy.position, playerPos, obstacles))
                     {
                         float dmgAmount = def.attackDamage * (enemy.isElite ? 1.35f : 1.0f) * ngDamageMult;
-                        DamageResult dmgRes = DamagePlayer(player, dmgAmount, enemy.position);
+                        if (enemy.currentSwingUnblockable)
+                            dmgAmount *= 1.25f;
+                        DamageResult dmgRes = DamagePlayer(player, dmgAmount, enemy.position, enemy.currentSwingUnblockable);
                         if (dmgRes == DamageResult::Dodged)
                         {
                             result.playerDodged = true;
@@ -1321,10 +1495,9 @@ void DrawEnemyGroundShadows(const std::vector<Enemy> &enemies, float timeSec,
                          Fade(BLACK, 0.44f * alpha));
         }
 
-        // Crimson expanding AoE danger telegraph ring during Boss / Cursed Guard / Elite attack windup!
+        // Clear Parry (GOLD) vs Unblockable Smash (CRIMSON) telegraph ring during attack windup!
         if (enemy.state == EnemyState::Attack && enemy.attackSwinging && !enemy.attackHitApplied &&
-            enemy.animFrame < 2 &&
-            (enemy.type == EnemyType::Boss || enemy.type == EnemyType::CursedGuard || enemy.isElite))
+            enemy.animFrame < 2)
         {
             const EnemyDef &def = GetEnemyDef(enemy.type);
             float windupFrac = Clamp((static_cast<float>(enemy.animFrame) +
@@ -1333,10 +1506,42 @@ void DrawEnemyGroundShadows(const std::vector<Enemy> &enemies, float timeSec,
                                      0.0f, 1.0f);
             float maxR = def.attackRange + 0.35f;
             float fillR = Lerp(outerR * 0.85f, maxR, windupFrac);
-            DrawCylinder({enemy.position.x, baseY + 0.009f, enemy.position.z},
-                         fillR, fillR, 0.002f, 24, Fade(Color{235, 32, 32, 255}, 0.26f + 0.22f * windupFrac));
-            DrawCylinderWires({enemy.position.x, baseY + 0.014f, enemy.position.z},
-                              maxR, maxR, 0.015f, 24, Fade(Color{255, 75, 55, 255}, 0.88f));
+            if (enemy.currentSwingUnblockable)
+            {
+                // CRIMSON UNBLOCKABLE: Dodge [SPACE]!
+                DrawCylinder({enemy.position.x, baseY + 0.010f, enemy.position.z},
+                             fillR, fillR, 0.002f, 24, Fade(Color{245, 24, 34, 255}, 0.32f + 0.28f * windupFrac));
+                DrawCylinderWires({enemy.position.x, baseY + 0.016f, enemy.position.z},
+                                  maxR, maxR, 0.020f, 24, Fade(Color{255, 70, 50, 255}, 0.96f));
+                DrawCylinderWires({enemy.position.x, baseY + 0.022f, enemy.position.z},
+                                  maxR * 0.72f, maxR * 0.72f, 0.015f, 20, Fade(Color{255, 190, 140, 255}, 0.85f));
+            }
+            else
+            {
+                // GOLD PARRYABLE: Right-Click Parry timing indicator!
+                DrawCylinder({enemy.position.x, baseY + 0.009f, enemy.position.z},
+                             fillR, fillR, 0.002f, 20, Fade(Color{245, 196, 62, 255}, 0.16f + 0.22f * windupFrac));
+                DrawCylinderWires({enemy.position.x, baseY + 0.014f, enemy.position.z},
+                                  maxR, maxR, 0.014f, 20, Fade(GOLD, 0.85f));
+            }
+        }
+        // Ash Cultist arcane cast-charge violet-amber ring right before firing DarkOrb
+        else if (enemy.type == EnemyType::AshCultist && enemy.state == EnemyState::Chase &&
+                 enemy.rangedCooldown > 0.0f && enemy.rangedCooldown <= 0.55f)
+        {
+            float charge = 1.0f - Clamp(enemy.rangedCooldown / 0.55f, 0.0f, 1.0f);
+            float r = Lerp(outerR * 1.4f, outerR * 0.8f, charge);
+            DrawCylinderWires({enemy.position.x, baseY + 0.016f, enemy.position.z},
+                              r, r, 0.018f, 18, Fade(Color{215, 115, 255, 255}, 0.85f));
+        }
+
+        // Burning flame ring beneath ignited enemies!
+        if (enemy.burnTimer > 0.0f && enemy.state != EnemyState::Dead)
+        {
+            float flicker = 0.88f + 0.16f * sinf(timeSec * 18.0f);
+            DrawCylinder({enemy.position.x, baseY + 0.012f, enemy.position.z},
+                         outerR * 1.05f * flicker, outerR * 0.55f, 0.22f * flicker, 10,
+                         Fade(Color{255, 130, 32, 255}, 0.45f));
         }
 
         // Steel-cyan guard ring beneath shielding Cursed Guard so the stance is unmistakable
@@ -1378,8 +1583,9 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
 
     const EnemySprite &sprite = sprites[typeIdx];
     const EnemyDef &def = GetEnemyDef(enemy.type);
-    const float cell = def.frameSize;
-    Rectangle srcRect = {0.0f, 0.0f, cell, cell};
+    const float cellW = (sprite.cellW > 1.0f) ? sprite.cellW : def.frameSize;
+    const float cellH = (sprite.cellH > 1.0f) ? sprite.cellH : def.frameSize;
+    Rectangle srcRect = {0.0f, 0.0f, cellW, cellH};
 
     bool isRecoiling = (enemy.state != EnemyState::Dead) &&
                        (enemy.hitFlashTimer > 0.0f || enemy.staggerTimer > 0.0f);
@@ -1389,9 +1595,9 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
 
     if (isRecoiling)
     {
-        // Hit-recoil / parry stagger pose: col 1 of Death row (visibly reeling backward in pain)
+        // Hit-recoil / parry stagger pose: col 0 (frame #1) of Death row (standing hit-react pose)
         float deathRow = def.has4DirSheet ? 5.0f : 4.0f;
-        srcRect = {1.0f * cell, deathRow * cell, cell, cell};
+        srcRect = {0.0f * cellW, deathRow * cellH, cellW, cellH};
     }
     else if (enemy.state == EnemyState::Attack && !enemy.isStrafing)
     {
@@ -1400,12 +1606,13 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
             const EnemyAnimClip &clip = GetAnimClip(enemy.type, EnemyState::Attack);
             int maxFrame = static_cast<int>(clip.frames.size()) - 1;
             int frameIdx = std::max(0, std::min(enemy.animFrame, maxFrame));
-            srcRect = clip.frames[static_cast<size_t>(frameIdx)];
+            float atkRow = def.has4DirSheet ? 4.0f : 2.0f;
+            srcRect = {static_cast<float>(frameIdx) * cellW, atkRow * cellH, cellW, cellH};
         }
         else
         {
             // Combat-ready front stance right before winding up next swing
-            srcRect = {0.0f, 0.0f, cell, cell};
+            srcRect = {0.0f, 0.0f, cellW, cellH};
         }
     }
     else if (enemy.state == EnemyState::Dead)
@@ -1413,14 +1620,16 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
         const EnemyAnimClip &clip = GetAnimClip(enemy.type, EnemyState::Dead);
         int maxFrame = static_cast<int>(clip.frames.size()) - 1;
         int frameIdx = std::max(0, std::min(enemy.animFrame, maxFrame));
-        srcRect = clip.frames[static_cast<size_t>(frameIdx)];
+        float deathRow = def.has4DirSheet ? 5.0f : 4.0f;
+        srcRect = {static_cast<float>(frameIdx) * cellW, deathRow * cellH, cellW, cellH};
     }
     else
     {
         // 6-direction multi-angle selection for Idle, Patrol, Chase, and Combat Strafe:
         // facingView: 0=FrontRight, 1=FrontLeft, 2=SideRight, 3=SideLeft, 4=BackRight, 5=BackLeft
+        // Only mirror SideLeft (3) horizontally — never flip Front/Back views so weapons don't jump hands!
         int frameIdx = isWalkingVisual ? std::max(0, std::min(enemy.animFrame, 3)) : 0;
-        bool mirrorX = (enemy.facingView == 1 || enemy.facingView == 3 || enemy.facingView == 5);
+        bool mirrorX = (enemy.facingView == 3);
 
         if (def.has4DirSheet)
         {
@@ -1428,22 +1637,22 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
             {
                 // Back view (Right / mirrored Left)
                 srcRect = isWalkingVisual
-                              ? Rectangle{frameIdx * cell, 3.0f * cell, cell, cell}
-                              : Rectangle{2.0f * cell, 0.0f, cell, cell};
+                              ? Rectangle{frameIdx * cellW, 3.0f * cellH, cellW, cellH}
+                              : Rectangle{2.0f * cellW, 0.0f, cellW, cellH};
             }
             else if (enemy.facingView == 2 || enemy.facingView == 3)
             {
                 // Side profile (Right / mirrored Left)
                 srcRect = isWalkingVisual
-                              ? Rectangle{frameIdx * cell, 2.0f * cell, cell, cell}
-                              : Rectangle{1.0f * cell, 0.0f, cell, cell};
+                              ? Rectangle{frameIdx * cellW, 2.0f * cellH, cellW, cellH}
+                              : Rectangle{1.0f * cellW, 0.0f, cellW, cellH};
             }
             else
             {
                 // Front view (Right / mirrored Left)
                 srcRect = isWalkingVisual
-                              ? Rectangle{frameIdx * cell, 1.0f * cell, cell, cell}
-                              : Rectangle{0.0f, 0.0f, cell, cell};
+                              ? Rectangle{frameIdx * cellW, 1.0f * cellH, cellW, cellH}
+                              : Rectangle{0.0f, 0.0f, cellW, cellH};
             }
             if (mirrorX)
             {
@@ -1453,19 +1662,18 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
         }
         else
         {
-            // Standard 5x5 sheets (Skeleton, Goblin, ShadowWraith, Boss) only have Front (Row 1) & Back (Row 3):
-            // Only show Back (Row 3) when genuinely walking away (facingView 4/5); keep Front mirrored for strafing!
+            // Standard 5x5 sheets only have Front (Row 1) & Back (Row 3):
             bool isFacingAway = (enemy.facingView == 4 || enemy.facingView == 5);
             if (isFacingAway)
             {
                 int col = isWalkingVisual ? frameIdx : 0;
-                srcRect = Rectangle{col * cell, 3.0f * cell, cell, cell};
+                srcRect = Rectangle{col * cellW, 3.0f * cellH, cellW, cellH};
             }
             else
             {
                 srcRect = isWalkingVisual
-                              ? Rectangle{frameIdx * cell, 1.0f * cell, cell, cell}
-                              : Rectangle{0.0f, 0.0f, cell, cell};
+                              ? Rectangle{frameIdx * cellW, 1.0f * cellH, cellW, cellH}
+                              : Rectangle{0.0f, 0.0f, cellW, cellH};
             }
             if (mirrorX)
             {
@@ -1478,8 +1686,8 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
     // Preserve sprite aspect ratio and anchor exact opaque boot pixels flush to the -0.01f floor
     float absSrcW = fabsf(srcRect.width);
     float origX = (srcRect.width < 0.0f) ? (srcRect.x + srcRect.width) : srcRect.x;
-    int cellCol = std::max(0, std::min(4, static_cast<int>(roundf(origX / cell))));
-    int cellRow = std::max(0, std::min(5, static_cast<int>(roundf(srcRect.y / cell))));
+    int cellCol = std::max(0, std::min(4, static_cast<int>(roundf(origX / cellW))));
+    int cellRow = std::max(0, std::min(5, static_cast<int>(roundf(srcRect.y / cellH))));
     float footPadRatio = sprite.cellFootPad[static_cast<size_t>(cellRow)][static_cast<size_t>(cellCol)];
 
     float worldHeight = enemy.height * (srcRect.height / sprite.baseFrameHeight);
@@ -1555,7 +1763,16 @@ void DrawSingleEnemyBillboard(const Enemy &enemy, const Camera3D &camera,
     else if (enemy.isGuarding)
         tint = Color{175, 220, 255, 255}; // Raised steel-shield guard glint
     else if (enemy.state == EnemyState::Attack && enemy.attackSwinging && !enemy.attackHitApplied && enemy.animFrame <= 1)
-        tint = Color{255, 210, 135, 255}; // Attack windup telegraph synced to frames 0-1 for parry timing
+    {
+        if (enemy.currentSwingUnblockable)
+            tint = Color{255, 86, 86, 255}; // Vivid CRIMSON unblockable warning flash (Dodge!)
+        else
+            tint = Color{255, 224, 128, 255}; // Crisp GOLD parryable windup telegraph
+    }
+    else if (enemy.burnTimer > 0.0f && enemy.state != EnemyState::Dead)
+    {
+        tint = Color{255, 195, 128, 255}; // Warm burning ember sheen
+    }
 
     DrawBillboardRec(camera, sprite.texture, srcRect, drawPos, {worldWidth, worldHeight}, tint);
 }

@@ -18,6 +18,8 @@ enum class EnemyType
     ShadowWraith = 2,
     Boss = 3,
     CursedGuard = 4,
+    AshCultist = 5,
+    CryptBrute = 6,
     Count
 };
 
@@ -56,6 +58,8 @@ struct EnemySprite
 {
     Texture2D texture{};
     float baseFrameHeight = 200.0f;
+    float cellW = 200.0f;
+    float cellH = 200.0f;
     // Exact bottom transparent padding ratio [row][col] measured from sprite pixels so boots touch floor
     std::array<std::array<float, 5>, 6> cellFootPad{};
 };
@@ -87,11 +91,17 @@ struct Enemy
     float rangedCooldown = 2.6f;
     int bossPhase = 1;
     bool isElite = false;
+    bool isMiniBoss = false;
+    int miniBossId = 0; // 1=Vaelor (Z1), 2=Malakor (Z2), 3=Lady Nyx (Z3)
     bool isGuarding = false;
     float guardTimer = 0.0f;
     float specialCooldown = 3.2f;
     float lungeTimer = 0.0f;
     Vector3 lungeDir = {0.0f, 0.0f, 0.0f};
+    float burnTimer = 0.0f;
+    float burnTickAccum = 0.0f;
+    bool currentSwingUnblockable = false;
+    int swingCounter = 0;
     float deathTimer = 0.0f;
 
     Vector3 spawnPos = {0.0f, 0.0f, 0.0f};
@@ -136,23 +146,31 @@ struct EnemyUpdateResult
     bool playerDodged = false;
     bool wraithBlinked = false;
     bool enemyAggroed = false;
+    bool unblockableTelegraph = false;
     bool bossPhaseTriggered = false;
     bool bossDefeated = false;
+    bool miniBossDefeated = false;
+    int defeatedMiniBossId = 0;
+    bool burnKilled = false;
     int attackerIndex = -1;
     Vector3 eventPos = {0.0f, 0.0f, 0.0f};
     Vector3 aggroPos = {0.0f, 0.0f, 0.0f};
     Vector3 blinkFrom = {0.0f, 0.0f, 0.0f};
     Vector3 blinkTo = {0.0f, 0.0f, 0.0f};
+    Vector3 burnKillPos = {0.0f, 0.0f, 0.0f};
     std::vector<EnemyShot> shots;
 };
 
 const EnemyDef &GetEnemyDef(EnemyType type);
+const char *GetEnemyDisplayName(const Enemy &enemy);
 EnemySprite LoadEnemySprite(const char *imagePath, float baseFrameHeight, bool removeBlackBg = false);
 void UnloadEnemySprite(EnemySprite &sprite);
 std::vector<EnemySprite> LoadAllEnemySprites();
 void UnloadAllEnemySprites(std::vector<EnemySprite> &sprites);
 void InitEnemy(Enemy &enemy, Vector3 startPos, EnemyType type = EnemyType::Skeleton);
 void PromoteEnemyToElite(Enemy &enemy);
+void PromoteEnemyToMiniBoss(Enemy &enemy, int zoneIndex);
+void ApplyBurnToEnemy(Enemy &enemy, float duration);
 void ApplyEnemyNgPlusScaling(Enemy &enemy, int ngPlusLevel);
 void DropEnemyLoot(std::vector<Pickup> &pickups, const Enemy &enemy, int ngPlusLevel = 0);
 AABB GetEnemyAABB(const Enemy &enemy);

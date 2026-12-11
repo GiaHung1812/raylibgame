@@ -37,6 +37,8 @@ struct ProjectileHitInfo
     bool isWeak = false;
     bool killed = false;
     bool wasElite = false;
+    bool wasMiniBoss = false;
+    int miniBossId = 0;
 };
 
 struct ProjectileEvents
@@ -47,6 +49,9 @@ struct ProjectileEvents
     bool brazierIgnited = false;
     bool targetIgnited = false;
     bool secretBroken = false;
+    bool anchorHit = false;
+    bool anchorDestroyed = false;
+    bool barrelDetonated = false;
     bool playerHit = false;
     bool playerBlocked = false;
     bool playerParried = false;
@@ -54,6 +59,8 @@ struct ProjectileEvents
     Vector3 brazierPos{};
     Vector3 targetPos{};
     Vector3 secretPos{};
+    Vector3 anchorPos{};
+    Vector3 barrelPos{};
     std::vector<ProjectileHitInfo> enemyHits;
 };
 
@@ -61,5 +68,6 @@ void SpawnProjectile(std::vector<Projectile> &projectiles, ProjectileKind kind,
                      Vector3 origin, Vector3 direction, float damage, float knockback,
                      int attackId, bool fromEnemy = false, float splashScale = 1.0f);
 ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &world, Player &player,
-                                   bool isNight, bool isRainingOutdoors, float dt);
+                                   bool isNight, bool isRainingOutdoors, float dt,
+                                   int remainingTideAnchors = 0);
 void DrawProjectiles3D(const std::vector<Projectile> &projectiles, float timeSec);

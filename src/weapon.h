@@ -20,7 +20,8 @@ enum class SwordAttackType
 {
     RightSlash,
     LeftSlash,
-    Thrust
+    Thrust,
+    CinderCleave
 };
 
 struct WeaponPose
@@ -42,6 +43,8 @@ struct Weapon
     Model model{};       // Ashen Longsword GLB model
     Model staffModel{};  // Optional drop-in assets/models/ember_staff.glb
     bool hasStaffModel = false;
+    float staffScale = 0.35f;
+    float staffYOffset = 0.0f;
     Model cubeModel{};   // Shared procedural cube for sculpted Ember Staff fallback
     Model sphereModel{}; // Shared procedural sphere for staff ember orb
     Vector3 scale = {0.017f, 0.017f, 0.017f};
@@ -81,7 +84,9 @@ struct Weapon
     float aimBlend = 0.0f;
     float equipTimer = 0.0f;
     float visualTime = 0.0f;
-    float bloodLevel = 0.0f; // 0..1 crimson bloodstain on Ashen Longsword after slaying fleshy foes
+    float bloodLevel = 0.0f;  // 0..1 crimson bloodstain on Ashen Longsword after slaying fleshy foes
+    float chargeRatio = 0.0f; // 0..1 Cinder Cleave charge while holding LMB with Ashen Longsword
+    bool isCastingNova = false;
 
     // Viewmodel bobbing state
     float bobTimer = 0.0f;
@@ -95,7 +100,9 @@ void SwitchWeapon(Weapon &weapon, WeaponType nextType);
 const char *GetWeaponName(WeaponType type);
 bool IsMeleeWeapon(const Weapon &weapon);
 bool StartWeaponSwing(Weapon &weapon);
+bool StartWeaponChargedCleave(Weapon &weapon);
 bool StartWeaponRiposte(Weapon &weapon);
+bool StartStaffEmberNova(Weapon &weapon);
 bool CanStartWeaponBlock(const Weapon &weapon);
 void SetWeaponBlocking(Weapon &weapon, bool blocking);
 void SetWeaponAiming(Weapon &weapon, bool aiming);

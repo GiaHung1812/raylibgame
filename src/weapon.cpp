@@ -16,12 +16,13 @@ struct AttackSpec
 
 const AttackSpec &GetAttackSpec(WeaponType type, SwordAttackType attack)
 {
-    // Ashen Longsword specs (deliberate, weighty swings; 3rd-hit Thrust shatters Guard shields!)
+    // Ashen Longsword specs (deliberate, weighty swings; 3rd-hit Thrust & Charged Cinder Cleave shatter shields!)
     static constexpr AttackSpec SWORD_RIGHT = {0.44f, 0.14f, 0.28f, 27.0f, 2.6f, 6.2f};
     static constexpr AttackSpec SWORD_LEFT = {0.44f, 0.14f, 0.28f, 30.0f, 2.6f, 6.8f};
     static constexpr AttackSpec SWORD_THRUST = {0.54f, 0.17f, 0.32f, 54.0f, 3.3f, 11.0f};
+    static constexpr AttackSpec SWORD_CLEAVE = {0.58f, 0.15f, 0.34f, 62.0f, 3.4f, 12.5f};
 
-    // Sacred Ember Staff specs (Fireball spell — ignites Braziers, shatters secret walls & Wraith shroud)
+    // Sacred Ember Staff specs (Fireball spell — ignites targets, shatters secret walls & Wraith shroud)
     static constexpr AttackSpec STAFF_CAST = {0.60f, 0.11f, 0.21f, 46.0f, 26.0f, 8.5f};
 
     if (type == WeaponType::EmberStaff)
@@ -35,6 +36,8 @@ const AttackSpec &GetAttackSpec(WeaponType type, SwordAttackType attack)
         return SWORD_LEFT;
     case SwordAttackType::Thrust:
         return SWORD_THRUST;
+    case SwordAttackType::CinderCleave:
+        return SWORD_CLEAVE;
     }
     return SWORD_RIGHT;
 }
@@ -216,6 +219,8 @@ void ResetWeapon(Weapon &weapon)
     weapon.equipTimer = 0.0f;
     weapon.visualTime = 0.0f;
     weapon.bloodLevel = 0.0f;
+    weapon.chargeRatio = 0.0f;
+    weapon.isCastingNova = false;
 
     weapon.bobTimer = 0.0f;
     weapon.bobVertical = 0.0f;
@@ -232,6 +237,13 @@ void InitWeapon(Weapon &weapon)
     {
         weapon.staffModel = LoadModel("assets/models/ember_staff.glb");
         weapon.hasStaffModel = (weapon.staffModel.meshCount > 0);
+        if (weapon.hasStaffModel)
+        {
+            BoundingBox bb = GetModelBoundingBox(weapon.staffModel);
+            float h = fmaxf(0.001f, fmaxf(bb.max.y - bb.min.y, fmaxf(bb.max.x - bb.min.x, bb.max.z - bb.min.z)));
+            weapon.staffScale = 0.92f / h;
+            weapon.staffYOffset = -bb.min.y * weapon.staffScale - 0.16f;
+        }
     }
     weapon.cubeModel = LoadModelFromMesh(GenMeshCube(1.0f, 1.0f, 1.0f));
     weapon.sphereModel = LoadModelFromMesh(GenMeshSphere(0.5f, 12, 12));
@@ -252,6 +264,8 @@ void SwitchWeapon(Weapon &weapon, WeaponType nextType)
     weapon.parryAnimTimer = 0.0f;
     weapon.isAiming = false;
     weapon.aimBlend = 0.0f;
+    weapon.chargeRatio = 0.0f;
+    weapon.isCastingNova = false;
     weapon.equipTimer = 0.20f;
     weapon.pose = {0.0f, 0.0f, -0.26f, -18.0f, 0.0f, 0.0f};
 }
@@ -261,9 +275,9 @@ const char *GetWeaponName(WeaponType type)
     switch (type)
     {
     case WeaponType::Sword:
-        return "Ashen Longsword";
+        return "Corsair's Longsword";
     case WeaponType::EmberStaff:
-        return "Ember Staff";
+        return "Sacred Ember Staff";
     case WeaponType::Count:
         break;
     }
@@ -297,6 +311,52 @@ bool StartWeaponSwing(Weapon &weapon)
     weapon.hitWindowStart = spec.hitStart;
     weapon.hitWindowEnd = spec.hitEnd;
 
+    weapon.isCastingNova = false;
+    weapon.chargeRatio = 0.0f;
+    weapon.startPose = weapon.pose;
+    weapon.state = WeaponState::Attacking;
+    weapon.swingTimer = 0.0f;
+    weapon.hitTriggered = false;
+    weapon.attackId++;
+    return true;
+}
+
+bool StartWeaponChargedCleave(Weapon &weapon)
+{
+    if (!IsMeleeWeapon(weapon) || weapon.state != WeaponState::Idle)
+        return false;
+
+    weapon.currentAttack = SwordAttackType::CinderCleave;
+    weapon.comboIndex = 0;
+    weapon.comboTimer = 0.0f;
+    weapon.chargeRatio = 0.0f;
+    weapon.isCastingNova = false;
+
+    const AttackSpec &spec = GetAttackSpec(weapon.activeType, weapon.currentAttack);
+    weapon.swingDuration = spec.duration;
+    weapon.hitWindowStart = spec.hitStart;
+    weapon.hitWindowEnd = spec.hitEnd;
+
+    weapon.startPose = weapon.pose;
+    weapon.state = WeaponState::Attacking;
+    weapon.swingTimer = 0.0f;
+    weapon.hitTriggered = false;
+    weapon.attackId++;
+    return true;
+}
+
+bool StartStaffEmberNova(Weapon &weapon)
+{
+    if (weapon.activeType != WeaponType::EmberStaff || weapon.state != WeaponState::Idle)
+        return false;
+
+    weapon.currentAttack = SwordAttackType::RightSlash;
+    weapon.comboIndex = 0;
+    weapon.comboTimer = 0.0f;
+    weapon.isCastingNova = true;
+    weapon.swingDuration = 0.48f;
+    weapon.hitWindowStart = 0.08f;
+    weapon.hitWindowEnd = 0.18f;
     weapon.startPose = weapon.pose;
     weapon.state = WeaponState::Attacking;
     weapon.swingTimer = 0.0f;
@@ -320,6 +380,8 @@ bool StartWeaponRiposte(Weapon &weapon)
 
     weapon.inParryDeflect = false;
     weapon.parryAnimTimer = 0.0f;
+    weapon.isCastingNova = false;
+    weapon.chargeRatio = 0.0f;
     weapon.startPose = weapon.pose;
     weapon.state = WeaponState::Attacking;
     weapon.swingTimer = 0.0f;
@@ -409,7 +471,8 @@ float GetWeaponKnockback(const Weapon &weapon)
 
 int GetWeaponMaxTargets(const Weapon &weapon)
 {
-    (void)weapon;
+    if (weapon.activeType == WeaponType::Sword && weapon.currentAttack == SwordAttackType::CinderCleave)
+        return 3;
     return 1;
 }
 
@@ -449,6 +512,14 @@ bool UpdateWeapon(Weapon &weapon, bool isMoving, bool isSprinting, float dt)
             case SwordAttackType::Thrust:
                 UpdateSwordThrust(weapon, t);
                 break;
+            case SwordAttackType::CinderCleave:
+            {
+                const WeaponPose windup = {-0.14f, 0.14f, 0.24f, 22.0f, -24.0f, -52.0f};
+                const WeaponPose finish = {0.14f, -0.96f, -0.14f, -110.0f, 78.0f, -84.0f};
+                const WeaponPose settle = {0.02f, -0.82f, -0.10f, -92.0f, 58.0f, -70.0f};
+                ApplySlashMotion(weapon, t, 0.18f, 0.56f, windup, finish, settle);
+                break;
+            }
             }
         }
         else
@@ -530,6 +601,12 @@ bool UpdateWeapon(Weapon &weapon, bool isMoving, bool isSprinting, float dt)
         float blend = Clamp(dt * returnSpeed, 0.0f, 1.0f);
 
         WeaponPose rest{};
+        if (weapon.activeType == WeaponType::Sword && weapon.chargeRatio > 0.02f)
+        {
+            float c = Clamp(weapon.chargeRatio, 0.0f, 1.0f);
+            float tremor = (c >= 0.72f) ? (sinf(weapon.visualTime * 46.0f) * 0.008f) : 0.0f;
+            rest = {-0.12f * c, 0.12f * c + tremor, 0.16f * c, 18.0f * c, -18.0f * c, -42.0f * c};
+        }
         weapon.pose = LerpPose(weapon.pose, rest, blend);
     }
 
@@ -572,7 +649,7 @@ void DrawWeapon(const Weapon &weapon, const Camera3D &camera)
         Vector3 finalAxis = {1.0f, 0.0f, 0.0f};
         float finalAngleRad = 0.0f;
         QuaternionToAxisAngle(QuaternionFromMatrix(finalRot), &finalAxis, &finalAngleRad);
-        // Subtle crimson bloodstain sheen on blade after slaying fleshy enemies
+        // Subtle crimson bloodstain sheen on sword blade
         Color bladeTint = {
             255,
             static_cast<unsigned char>(Lerp(255.0f, 168.0f, weapon.bloodLevel)),
@@ -591,7 +668,9 @@ void DrawWeapon(const Weapon &weapon, const Camera3D &camera)
         Vector3 axis = {1.0f, 0.0f, 0.0f};
         float angleRad = 0.0f;
         QuaternionToAxisAngle(QuaternionFromMatrix(finalRot), &axis, &angleRad);
-        DrawModelEx(weapon.staffModel, anchorPos, axis, angleRad * RAD2DEG, {0.35f, 0.35f, 0.35f}, WHITE);
+        Vector3 staffPos = Vector3Add(anchorPos, Vector3Transform({0.0f, weapon.staffYOffset, 0.0f}, finalRot));
+        float s = weapon.staffScale;
+        DrawModelEx(weapon.staffModel, staffPos, axis, angleRad * RAD2DEG, {s, s, s}, WHITE);
     }
     else
     {

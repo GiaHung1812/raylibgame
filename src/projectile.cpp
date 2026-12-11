@@ -41,7 +41,8 @@ void SpawnProjectile(std::vector<Projectile> &projectiles, ProjectileKind kind,
 }
 
 ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &world, Player &player,
-                                   bool isNight, bool isRainingOutdoors, float dt)
+                                   bool isNight, bool isRainingOutdoors, float dt,
+                                   int remainingTideAnchors)
 {
     ProjectileEvents events{};
 
@@ -107,15 +108,29 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
             RayCollision pHit = GetRayCollisionBox(moveRay, {pBox.min, pBox.max});
             if (pHit.hit && pHit.distance >= 0.0f && pHit.distance <= maxDist)
             {
-                p.alive = false;
                 DamageResult res = DamagePlayer(player, p.damage, p.position);
                 events.eventPos = pHit.point;
                 if (res == DamageResult::Parried)
+                {
+                    // PARRY REFLECT! Send the Dark Orb blazing back at enemies as a supercharged Fireball!
+                    p.fromEnemy = false;
+                    p.kind = ProjectileKind::Fireball;
+                    p.velocity = Vector3Scale(p.velocity, -1.85f);
+                    p.damage *= 2.4f;
+                    p.knockback = 12.0f;
+                    p.splashRadius = 2.6f;
+                    p.life = 3.0f;
+                    p.attackId = -1;
                     events.playerParried = true;
-                else if (res == DamageResult::Blocked)
-                    events.playerBlocked = true;
-                else if (res == DamageResult::Hit)
-                    events.playerHit = true;
+                }
+                else
+                {
+                    p.alive = false;
+                    if (res == DamageResult::Blocked)
+                        events.playerBlocked = true;
+                    else if (res == DamageResult::Hit)
+                        events.playerHit = true;
+                }
                 continue;
             }
 
@@ -154,6 +169,27 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
             }
         }
 
+        bool hitAnchor = false;
+        RayCollision bestAnchorHit{};
+        if (p.kind == ProjectileKind::Fireball)
+        {
+            for (const auto &ta : world.tideAnchors)
+            {
+                if (ta.destroyed)
+                    continue;
+                BoundingBox aBox = {
+                    {ta.position.x - 1.0f, ta.position.y, ta.position.z - 1.0f},
+                    {ta.position.x + 1.0f, ta.position.y + 4.4f, ta.position.z + 1.0f}};
+                RayCollision hit = GetRayCollisionBox(moveRay, aBox);
+                if (hit.hit && hit.distance >= 0.0f && hit.distance <= maxDist &&
+                    (!hitAnchor || hit.distance < bestAnchorHit.distance))
+                {
+                    hitAnchor = true;
+                    bestAnchorHit = hit;
+                }
+            }
+        }
+
         if (p.kind == ProjectileKind::Fireball)
         {
             igniteNearbyBraziers(nextPos, 1.35f);
@@ -165,9 +201,34 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
             }
         }
 
-        if (hitEnemy != nullptr || wallHit.hit || hitFloor)
+        bool hitBarrel = false;
+        RayCollision bestBarrelHit{};
+        if (p.kind == ProjectileKind::Fireball)
         {
-            Vector3 impactPos = hitEnemy ? bestEnemyHit.point : (wallHit.hit ? wallHit.point : Vector3{nextPos.x, floorY + 0.05f, nextPos.z});
+            for (const auto &bp : world.breakables)
+            {
+                if (bp.isBroken || !bp.isExplosive)
+                    continue;
+                BoundingBox bBox = {
+                    {bp.position.x - 0.55f, bp.position.y, bp.position.z - 0.55f},
+                    {bp.position.x + 0.55f, bp.position.y + 1.25f, bp.position.z + 0.55f}};
+                RayCollision hit = GetRayCollisionBox(moveRay, bBox);
+                if (hit.hit && hit.distance >= 0.0f && hit.distance <= maxDist &&
+                    (!hitBarrel || hit.distance < bestBarrelHit.distance))
+                {
+                    hitBarrel = true;
+                    bestBarrelHit = hit;
+                }
+            }
+        }
+
+        if (hitEnemy != nullptr || hitAnchor || hitBarrel || wallHit.hit || hitFloor)
+        {
+            Vector3 impactPos = hitEnemy
+                                    ? bestEnemyHit.point
+                                    : (hitAnchor ? bestAnchorHit.point
+                                                 : (hitBarrel ? bestBarrelHit.point
+                                                              : (wallHit.hit ? wallHit.point : Vector3{nextPos.x, floorY + 0.05f, nextPos.z})));
             p.alive = false;
 
             if (p.kind == ProjectileKind::Fireball)
@@ -176,11 +237,37 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
                 events.eventPos = impactPos;
                 igniteNearbyBraziers(impactPos, p.splashRadius);
 
+                // Detonate any Explosive Oil Barrel inside the fireball blast radius!
+                for (auto &bp : world.breakables)
+                {
+                    if (bp.isBroken || !bp.isExplosive)
+                        continue;
+                    if (Vector3Distance(bp.position, impactPos) <= p.splashRadius + 0.85f)
+                    {
+                        bp.isBroken = true;
+                        events.barrelDetonated = true;
+                        events.barrelPos = bp.position;
+                        break;
+                    }
+                }
+
                 Vector3 litTargetPos{};
                 if (TriggerFireballTargetRadius(world, impactPos, p.splashRadius, litTargetPos))
                 {
                     events.targetIgnited = true;
                     events.targetPos = litTargetPos;
+                }
+
+                Vector3 destroyedAnchorPos{};
+                if (DamageTideAnchorRadius(world, impactPos, p.splashRadius * 1.15f, p.damage * 1.25f, destroyedAnchorPos))
+                {
+                    events.anchorDestroyed = true;
+                    events.anchorPos = destroyedAnchorPos;
+                }
+                else if (hitAnchor)
+                {
+                    events.anchorHit = true;
+                    events.anchorPos = impactPos;
                 }
 
                 Vector3 brokenPos{};
@@ -207,9 +294,17 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
                         }
                         if (isNight)
                             dmg *= 1.25f;
+                        if (IsRelicEquipped(player, RelicId::CinderSigil))
+                            dmg *= 1.25f;
+                        if (enemy.type == EnemyType::Boss && remainingTideAnchors > 0)
+                        {
+                            dmg *= (1.0f - 0.20f * static_cast<float>(remainingTideAnchors));
+                        }
 
                         bool lit = IsPointInBrazierLight(world, enemy.position);
                         bool wasElite = enemy.isElite;
+                        bool wasMiniBoss = enemy.isMiniBoss;
+                        int mbId = enemy.miniBossId;
                         EnemyType eType = enemy.type;
                         float actualDmg = 0.0f;
                         if (DamageEnemy(enemy, dmg, p.attackId, impactPos, p.knockback, lit, true, &actualDmg))
@@ -217,7 +312,8 @@ ProjectileEvents UpdateProjectiles(std::vector<Projectile> &projectiles, World &
                             bool killed = (enemy.state == EnemyState::Dead);
                             events.hitEnemy = true;
                             events.enemyHits.push_back({enemyCenter, actualDmg, eType, false,
-                                                        eType == EnemyType::ShadowWraith, killed, wasElite});
+                                                        eType == EnemyType::ShadowWraith, killed, wasElite,
+                                                        wasMiniBoss, mbId});
                             if (killed)
                                 DropEnemyLoot(world.pickups, enemy);
                         }

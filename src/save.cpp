@@ -17,8 +17,10 @@ bool SaveGameState(const Game &game, const char *path)
     if (!out.is_open())
         return false;
 
-    out << "NIGHTTIDE_SAVE_V1\n";
+    out << "NIGHTTIDE_SAVE_V7\n";
     out << "CURRENT_ZONE " << game.currentZone << " " << (game.bossDefeated ? 1 : 0) << "\n";
+    out << "TIDE_ANCHORS_GLOBAL " << (game.tideAnchorsBroken[0] ? 1 : 0) << " "
+        << (game.tideAnchorsBroken[1] ? 1 : 0) << " " << (game.tideAnchorsBroken[2] ? 1 : 0) << "\n";
     out << "CLOCK " << game.clock.timeOfDay << " " << game.clock.dayCount << " "
         << static_cast<int>(game.weather.type) << "\n";
     out << "PLAYER " << game.player.position.x << " " << game.player.position.y << " " << game.player.position.z
@@ -33,6 +35,8 @@ bool SaveGameState(const Game &game, const char *path)
     for (const auto &kv : game.player.inventory)
         out << " " << static_cast<int>(kv.first) << " " << kv.second;
     out << "\n";
+    out << "RELICS " << static_cast<int>(game.player.relicsOwned) << " "
+        << game.player.equippedRelics[0] << " " << game.player.equippedRelics[1] << "\n";
 
     out << "BLOODSTAIN " << (game.droppedGold.active ? 1 : 0) << " " << game.droppedGold.zoneIndex << " "
         << game.droppedGold.position.x << " " << game.droppedGold.position.z << " " << game.droppedGold.amount << "\n";
@@ -65,8 +69,17 @@ bool SaveGameState(const Game &game, const char *path)
 
         out << "CHESTS " << z.world.chests.size();
         for (const auto &c : z.world.chests)
-            out << " " << c.position.x << " " << c.position.z << " " << (c.isOpen ? 1 : 0) << " " << (c.isSecret ? 1 : 0);
+            out << " " << c.position.x << " " << c.position.y << " " << c.position.z
+                << " " << (c.isOpen ? 1 : 0) << " " << (c.isSecret ? 1 : 0) << " " << (c.isNightOnly ? 1 : 0);
         out << "\n";
+
+        out << "TIDE_ANCHORS " << z.world.tideAnchors.size();
+        for (const auto &ta : z.world.tideAnchors)
+            out << " " << (ta.destroyed ? 1 : 0) << " " << ta.hp;
+        out << "\n";
+
+        out << "REST_BRAZIER " << (z.world.hasRestBrazier ? 1 : 0) << " "
+            << z.world.lastRestBrazierPos.x << " " << z.world.lastRestBrazierPos.y << " " << z.world.lastRestBrazierPos.z << "\n";
 
         out << "SECRETS " << z.world.secretWalls.size();
         for (const auto &sw : z.world.secretWalls)
@@ -84,7 +97,8 @@ bool SaveGameState(const Game &game, const char *path)
             if (e.state == EnemyState::Dead)
                 continue;
             out << "E " << static_cast<int>(e.type) << " " << e.position.x << " " << e.position.y << " "
-                << e.position.z << " " << e.health << " " << e.bossPhase << " " << (e.isElite ? 1 : 0) << "\n";
+                << e.position.z << " " << e.health << " " << e.bossPhase << " " << (e.isElite ? 1 : 0)
+                << " " << (e.isMiniBoss ? e.miniBossId : 0) << "\n";
         }
         out << "END_ENEMIES\n";
 
@@ -114,7 +128,7 @@ bool LoadGameState(Game &game, const char *path)
         return false;
 
     std::string header;
-    if (!std::getline(in, header) || header != "NIGHTTIDE_SAVE_V1")
+    if (!std::getline(in, header) || (header != "NIGHTTIDE_SAVE_V6" && header != "NIGHTTIDE_SAVE_V7"))
         return false;
 
     ResetGame(game);
@@ -150,14 +164,18 @@ bool LoadGameState(Game &game, const char *path)
                 float hp = 100.0f;
                 int phase = 1;
                 int eliteFlag = 0;
+                int miniBossId = 0;
                 if (ss >> typeInt >> pos.x >> pos.y >> pos.z >> hp >> phase)
                 {
-                    ss >> eliteFlag;
-                    if (typeInt >= 0 && typeInt < static_cast<int>(EnemyType::Count))
+                    ss >> eliteFlag >> miniBossId;
+                    if (typeInt >= 0 && typeInt < static_cast<int>(EnemyType::Count) &&
+                        typeInt != static_cast<int>(EnemyType::Boss))
                     {
                         Enemy enemy;
                         InitEnemy(enemy, pos, static_cast<EnemyType>(typeInt));
-                        if (eliteFlag != 0)
+                        if (miniBossId > 0)
+                            PromoteEnemyToMiniBoss(enemy, miniBossId - 1);
+                        else if (eliteFlag != 0)
                             PromoteEnemyToElite(enemy);
                         if (game.ngPlusLevel > 0)
                             ApplyEnemyNgPlusScaling(enemy, game.ngPlusLevel);
@@ -194,6 +212,16 @@ bool LoadGameState(Game &game, const char *path)
         {
             ss >> savedZone >> bossFlag;
         }
+        else if (tag == "TIDE_ANCHORS_GLOBAL")
+        {
+            int a0 = 0, a1 = 0, a2 = 0;
+            if (ss >> a0 >> a1 >> a2)
+            {
+                game.tideAnchorsBroken[0] = (a0 != 0);
+                game.tideAnchorsBroken[1] = (a1 != 0);
+                game.tideAnchorsBroken[2] = (a2 != 0);
+            }
+        }
         else if (tag == "CLOCK")
         {
             int wType = 0;
@@ -221,6 +249,15 @@ bool LoadGameState(Game &game, const char *path)
                 int val = 0;
                 if (ss >> key >> val)
                     game.player.inventory[static_cast<ItemType>(key)] = val;
+            }
+        }
+        else if (tag == "RELICS")
+        {
+            int owned = 0, eq0 = -1, eq1 = -1;
+            if (ss >> owned >> eq0 >> eq1)
+            {
+                game.player.relicsOwned = static_cast<uint8_t>(owned & 0xFF);
+                game.player.equippedRelics = {eq0, eq1};
             }
         }
         else if (tag == "BLOODSTAIN")
@@ -316,10 +353,47 @@ bool LoadGameState(Game &game, const char *path)
             ss >> count;
             for (size_t i = 0; i < count; ++i)
             {
-                float cx = 0.0f, cz = 0.0f;
-                int openInt = 0, secretInt = 0;
-                if (ss >> cx >> cz >> openInt >> secretInt)
-                    w.chests.push_back({{cx, 0.0f, cz}, openInt != 0, secretInt != 0});
+                float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+                int openInt = 0, secretInt = 0, nightInt = 0;
+                if (ss >> cx >> cy >> cz >> openInt >> secretInt >> nightInt)
+                {
+                    Chest c{};
+                    c.position = {cx, cy, cz};
+                    c.isOpen = (openInt != 0);
+                    c.isSecret = (secretInt != 0);
+                    c.isNightOnly = (nightInt != 0);
+                    w.chests.push_back(c);
+                }
+            }
+        }
+        else if (tag == "TIDE_ANCHORS" && activeLoadZone >= 0)
+        {
+            World &w = game.zones[static_cast<size_t>(activeLoadZone)].world;
+            size_t count = 0;
+            ss >> count;
+            for (size_t i = 0; i < count; ++i)
+            {
+                int destInt = 0;
+                float hpVal = 120.0f;
+                if (ss >> destInt >> hpVal)
+                {
+                    if (i < w.tideAnchors.size())
+                    {
+                        w.tideAnchors[i].destroyed = (destInt != 0);
+                        w.tideAnchors[i].hp = hpVal;
+                    }
+                }
+            }
+        }
+        else if (tag == "REST_BRAZIER" && activeLoadZone >= 0)
+        {
+            World &w = game.zones[static_cast<size_t>(activeLoadZone)].world;
+            int hasRest = 0;
+            Vector3 rp{};
+            if (ss >> hasRest >> rp.x >> rp.y >> rp.z)
+            {
+                w.hasRestBrazier = (hasRest != 0);
+                w.lastRestBrazierPos = rp;
             }
         }
         else if (tag == "SECRETS" && activeLoadZone >= 0)
@@ -399,7 +473,9 @@ bool LoadGameState(Game &game, const char *path)
 
     InitGameCamera(game.camera, GetPlayerEyePosition(game.player));
     game.camera.mouseSensitivity = game.mouseSensitivity;
-    const ZoneTheme &theme = GetActiveZone(game).world.theme;
+    const World &loadedWorld = GetActiveZone(game).world;
+    game.currentRegionName = loadedWorld.isOpenWorld ? GetOpenWorldRegionName(game.player.position) : loadedWorld.theme.name;
+    const ZoneTheme &theme = loadedWorld.theme;
     game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, theme.skyColor, theme.isOutdoor);
     return true;
 }

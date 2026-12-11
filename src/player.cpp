@@ -38,7 +38,10 @@ void InitPlayer(Player &player, Vector3 startPos)
     player.dodgeTimer = 0.0f;
     player.dodgeInvulnTimer = 0.0f;
     player.dodgeCooldown = 0.0f;
+    player.hasteTimer = 0.0f;
     player.dodgeDir = {0.0f, 0.0f, 0.0f};
+    player.relicsOwned = 0;
+    player.equippedRelics = {-1, -1};
     player.inventory.clear();
 }
 
@@ -85,6 +88,8 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool 
         player.dodgeInvulnTimer = fmaxf(0.0f, player.dodgeInvulnTimer - deltaTime);
     if (player.dodgeCooldown > 0.0f)
         player.dodgeCooldown = fmaxf(0.0f, player.dodgeCooldown - deltaTime);
+    if (player.hasteTimer > 0.0f)
+        player.hasteTimer = fmaxf(0.0f, player.hasteTimer - deltaTime);
 
     if (player.mana < player.maxMana)
         player.mana = fminf(player.maxMana, player.mana + MANA_REGEN_RATE * deltaTime);
@@ -101,6 +106,8 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool 
         currentSpeed = player.moveSpeed * 0.62f;
     else if (player.isSprinting)
         currentSpeed = player.sprintSpeed;
+    if (player.hasteTimer > 0.0f)
+        currentSpeed *= 1.18f;
 
     // Calculate horizontal velocity (Quickstep Dodge overrides movement briefly with burst impulse)
     if (player.dodgeTimer > 0.0f)
@@ -116,7 +123,8 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool 
     }
 
     // Apply jump impulse when on ground
-    if (jumpPressed && player.isGrounded)
+    const bool wasGrounded = player.isGrounded;
+    if (jumpPressed && wasGrounded)
     {
         player.velocity.y = JUMP_FORCE;
         player.isGrounded = false;
@@ -125,23 +133,49 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool 
     // Apply gravity
     player.velocity.y += GRAVITY * deltaTime;
 
-    // X-axis movement and obstacle collision
-    player.position.x += player.velocity.x * deltaTime;
-    if (CheckWorldCollision(GetPlayerAABB(player), obstacles))
+    auto checkHorizontalCollision = [&](Vector3 testPos) -> bool
     {
-        player.position.x -= player.velocity.x * deltaTime;
+        float halfW = player.colliderSize.x * 0.5f;
+        float halfD = player.colliderSize.z * 0.5f;
+        AABB box{};
+        box.min = {testPos.x - halfW, testPos.y + 0.02f, testPos.z - halfD};
+        box.max = {testPos.x + halfW, testPos.y + player.colliderSize.y, testPos.z + halfD};
+        return CheckWorldCollision(box, obstacles);
+    };
+
+    auto tryHorizontalMove = [&](float dx, float dz) -> bool
+    {
+        Vector3 cand = {player.position.x + dx, player.position.y, player.position.z + dz};
+        if (!checkHorizontalCollision(cand))
+        {
+            player.position.x = cand.x;
+            player.position.z = cand.z;
+            return true;
+        }
+
+        // Smooth step-up onto stair landings, upper-floor ledges, or low curbs (up to 0.62m)
+        if (groundY > player.position.y && (groundY - player.position.y) <= 0.62f)
+        {
+            cand.y = groundY + 0.01f;
+            if (!checkHorizontalCollision(cand))
+            {
+                player.position = cand;
+                return true;
+            }
+        }
+
+        return false;
+    };
+
+    // X-axis movement and obstacle collision
+    if (!tryHorizontalMove(player.velocity.x * deltaTime, 0.0f))
         player.velocity.x = 0.0f;
-    }
 
     // Z-axis movement and obstacle collision
-    player.position.z += player.velocity.z * deltaTime;
-    if (CheckWorldCollision(GetPlayerAABB(player), obstacles))
-    {
-        player.position.z -= player.velocity.z * deltaTime;
+    if (!tryHorizontalMove(0.0f, player.velocity.z * deltaTime))
         player.velocity.z = 0.0f;
-    }
 
-    // Y-axis movement and obstacle collision
+    // Y-axis movement and obstacle collision (ceiling/headroom & landing on platforms)
     player.position.y += player.velocity.y * deltaTime;
     player.isGrounded = false;
 
@@ -153,16 +187,16 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool 
         player.velocity.y = 0.0f;
     }
 
-    // Rolling 3D terrain ground plane height (smooth slope walking!)
+    // Rolling 3D terrain, staircases, upper platforms & crate top support
     if (player.position.y <= groundY)
     {
         player.position.y = groundY;
         player.velocity.y = 0.0f;
         player.isGrounded = true;
     }
-    else if (player.isGrounded && (player.position.y - groundY) < 0.35f && player.velocity.y <= 0.0f)
+    else if (wasGrounded && !jumpPressed && (player.position.y - groundY) < 0.48f && player.velocity.y <= 0.0f)
     {
-        // Stick smoothly when walking downhill on rolling terrain
+        // Stick smoothly when walking down stairs or downhill slopes
         player.position.y = groundY;
         player.velocity.y = 0.0f;
         player.isGrounded = true;
@@ -187,31 +221,37 @@ void UpdatePlayer(Player &player, Vector3 moveDirection, bool jumpPressed, bool 
     player.bobOffset += (targetBob - player.bobOffset) * 10.0f * deltaTime;
 }
 
-DamageResult DamagePlayer(Player &player, float damage, Vector3 sourcePos)
+DamageResult DamagePlayer(Player &player, float damage, Vector3 sourcePos, bool unblockable)
 {
     (void)sourcePos;
     if (damage <= 0.0f || player.health <= 0.0f)
         return DamageResult::Ignored;
 
-    // Quickstep Dodge i-frames: completely evade incoming strikes
+    // Quickstep Dodge i-frames: completely evade ALL strikes (including Crimson Unblockables!)
     if (player.dodgeInvulnTimer > 0.0f)
         return DamageResult::Dodged;
 
-    // Perfect Parry: zero damage
-    if (player.isBlocking && player.parryTimer > 0.0f)
+    // Perfect Parry: zero damage (fails against Crimson Unblockable Smashes!)
+    if (!unblockable && player.isBlocking && player.parryTimer > 0.0f)
     {
         player.parryTimer = 0.0f;
         player.parryFlashTimer = 0.30f;
         return DamageResult::Parried;
     }
 
-    // Standard Block: absorbs 75% damage (after Iron Ward armor reduction)
+    // Standard Block: absorbs 75% damage (crushed by Crimson Unblockable Smashes!)
     float effectiveDamage = damage * GetArmorDamageMultiplier(player);
-    if (player.isBlocking)
+    if (!unblockable && player.isBlocking)
     {
         player.health = fmaxf(0.0f, player.health - effectiveDamage * 0.25f);
         player.blockFlashTimer = 0.22f;
         return DamageResult::Blocked;
+    }
+
+    if (unblockable && player.isBlocking)
+    {
+        player.isBlocking = false;
+        player.parryTimer = 0.0f;
     }
 
     player.health = fmaxf(0.0f, player.health - effectiveDamage);
@@ -260,7 +300,115 @@ float GetStaffDamageMultiplier(const Player &player)
 
 float GetArmorDamageMultiplier(const Player &player)
 {
-    return Clamp(1.0f - static_cast<float>(player.armorUpgradeLevel) * 0.10f, 0.55f, 1.0f);
+    float mult = 1.0f - static_cast<float>(player.armorUpgradeLevel) * 0.10f;
+    if (IsRelicEquipped(player, RelicId::WardensCrest))
+        mult *= 0.82f;
+    return Clamp(mult, 0.45f, 1.0f);
+}
+
+const char *GetRelicName(int relicIdx)
+{
+    static constexpr const char *NAMES[RELIC_COUNT] = {
+        "Crimson Fang",
+        "Ash-Step Ring",
+        "Cinder Sigil",
+        "Warden's Iron Crest",
+        "Gold-Drinker Coin"};
+    if (relicIdx < 0 || relicIdx >= RELIC_COUNT)
+        return "Empty Slot";
+    return NAMES[relicIdx];
+}
+
+const char *GetRelicDescription(int relicIdx)
+{
+    static constexpr const char *DESCS[RELIC_COUNT] = {
+        "Parry heals +18 HP & +20 MP; Riposte deals +45% DMG.",
+        "Dodging leaves a fiery blast behind you (32 DMG + Burn).",
+        "Cinder Cleave, Nova & Fireball deal +25% DMG and burn foes.",
+        "-18% incoming damage and +25% wider Parry timing window.",
+        "+35% Gold from kills & chests; slaying foes grants Haste."};
+    if (relicIdx < 0 || relicIdx >= RELIC_COUNT)
+        return "Defeat Mini-Bosses or open Secret Chests to claim Relics.";
+    return DESCS[relicIdx];
+}
+
+bool HasRelic(const Player &player, RelicId id)
+{
+    int idx = static_cast<int>(id);
+    if (idx < 0 || idx >= RELIC_COUNT)
+        return false;
+    return (player.relicsOwned & (1u << idx)) != 0;
+}
+
+bool IsRelicEquipped(const Player &player, RelicId id)
+{
+    int idx = static_cast<int>(id);
+    if (idx < 0 || idx >= RELIC_COUNT || !HasRelic(player, id))
+        return false;
+    return player.equippedRelics[0] == idx || player.equippedRelics[1] == idx;
+}
+
+bool UnlockRelic(Player &player, RelicId id)
+{
+    int idx = static_cast<int>(id);
+    if (idx < 0 || idx >= RELIC_COUNT)
+        return false;
+    if (HasRelic(player, id))
+        return false;
+    player.relicsOwned |= static_cast<uint8_t>(1u << idx);
+    // Auto-equip into the first empty slot so the player feels the power immediately!
+    if (player.equippedRelics[0] < 0)
+        player.equippedRelics[0] = idx;
+    else if (player.equippedRelics[1] < 0)
+        player.equippedRelics[1] = idx;
+    return true;
+}
+
+int GrantNextUnownedRelic(Player &player)
+{
+    for (int i = 0; i < RELIC_COUNT; ++i)
+    {
+        if (UnlockRelic(player, static_cast<RelicId>(i)))
+            return i;
+    }
+    return -1;
+}
+
+bool ToggleEquipRelic(Player &player, int relicIdx)
+{
+    if (relicIdx < 0 || relicIdx >= RELIC_COUNT || !HasRelic(player, static_cast<RelicId>(relicIdx)))
+        return false;
+    if (player.equippedRelics[0] == relicIdx)
+    {
+        player.equippedRelics[0] = player.equippedRelics[1];
+        player.equippedRelics[1] = -1;
+        return true;
+    }
+    if (player.equippedRelics[1] == relicIdx)
+    {
+        player.equippedRelics[1] = -1;
+        return true;
+    }
+    if (player.equippedRelics[0] < 0)
+        player.equippedRelics[0] = relicIdx;
+    else if (player.equippedRelics[1] < 0)
+        player.equippedRelics[1] = relicIdx;
+    else
+    {
+        // Rotate oldest slot out and equip the new Relic cleanly
+        player.equippedRelics[0] = player.equippedRelics[1];
+        player.equippedRelics[1] = relicIdx;
+    }
+    return true;
+}
+
+int CountOwnedRelics(const Player &player)
+{
+    int c = 0;
+    for (int i = 0; i < RELIC_COUNT; ++i)
+        if ((player.relicsOwned & (1u << i)) != 0)
+            c++;
+    return c;
 }
 
 Vector3 GetPlayerEyePosition(const Player &player)

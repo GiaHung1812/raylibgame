@@ -2583,7 +2583,7 @@ void StartNewGamePlus(Game &game)
     const ZoneTheme &theme = GetActiveZone(game).world.theme;
     game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, theme.skyColor, theme.isOutdoor);
     SaveGameState(game);
-    ShowToast(game, TextFormat("NIGHTTIDE NG+%d BEGINS! Foes grow deadlier, Gold richer.", game.ngPlusLevel), 3.4f);
+    ShowToast(game, TextFormat("REQUIEM NG+%d BEGINS! Foes grow deadlier, Gold richer.", game.ngPlusLevel), 3.4f);
 }
 
 bool IsLoreDiscovered(const Game &game, int loreId)
@@ -2617,7 +2617,7 @@ void LaunchGameFromMenu(Game &game, bool loadSaved, int startZone)
 {
     if (loadSaved && HasSaveFile())
     {
-        RenderLoadingScreenFrame(0.45f, "NIGHTTIDE", "Restoring saved voyage...", 1);
+        RenderLoadingScreenFrame(0.45f, "REQUIEM", "Restoring saved voyage...", 1);
         if (LoadGameState(game))
         {
             RenderLoadingScreenFrame(1.0f, GetActiveZone(game).world.theme.name, "Hoist the Black Flag...", 1);
@@ -2657,17 +2657,17 @@ void LaunchGameFromMenu(Game &game, bool loadSaved, int startZone)
 
 void InitGame(Game &game)
 {
-    RenderLoadingScreenFrame(0.10f, "NIGHTTIDE", "Awakening 3D Audio Engine...", 0);
+    RenderLoadingScreenFrame(0.10f, "REQUIEM", "Awakening 3D Audio Engine...", 0);
     InitAudioSystem(game.audio);
 
-    RenderLoadingScreenFrame(0.28f, "NIGHTTIDE", "Forging Gothic Shaders & Lighting...", 1);
+    RenderLoadingScreenFrame(0.28f, "REQUIEM", "Forging Gothic Shaders & Lighting...", 1);
     InitLightingSystem(game.lightingSys);
 
-    RenderLoadingScreenFrame(0.50f, "NIGHTTIDE", "Sculpting 3D Modular Dungeon Kit & Relics...", 2);
+    RenderLoadingScreenFrame(0.50f, "REQUIEM", "Sculpting 3D Modular Dungeon Kit & Relics...", 2);
     InitWorldAssets(game.worldAssets, game.lightingSys);
     InitPostFx(game.postFx, GetScreenWidth(), GetScreenHeight());
 
-    RenderLoadingScreenFrame(0.75f, "NIGHTTIDE", "Tempering Steel & Summoning Guardians...", 3);
+    RenderLoadingScreenFrame(0.75f, "REQUIEM", "Tempering Steel & Summoning Guardians...", 3);
     InitWeapon(game.weapon);
     ApplyLightingShaderToModel(game.lightingSys, game.weapon.model);
     if (game.weapon.hasStaffModel)
@@ -2682,11 +2682,11 @@ void InitGame(Game &game)
     }
     game.enemySprites = LoadAllEnemySprites();
 
-    RenderLoadingScreenFrame(0.92f, "NIGHTTIDE", "Entering The Sunken Bastion...", 4);
+    RenderLoadingScreenFrame(0.92f, "REQUIEM", "Entering The Sunken Bastion...", 4);
     game.state = GameState::Title;
     ResetGame(game);
 
-    RenderLoadingScreenFrame(1.00f, "NIGHTTIDE", "The Crownless Corsair Rises...", 0);
+    RenderLoadingScreenFrame(1.00f, "REQUIEM", "The Crownless Corsair Rises...", 0);
 }
 
 void UnloadGame(Game &game)

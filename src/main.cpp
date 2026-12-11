@@ -5,7 +5,7 @@
 int main()
 {
     SetConfigFlags(FLAG_VSYNC_HINT);
-    InitWindow(1280, 720, "NIGHTTIDE");
+    InitWindow(1280, 720, "REQUIEM");
     SetExitKey(KEY_NULL);
     SetTargetFPS(100);
 

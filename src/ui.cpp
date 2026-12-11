@@ -1112,7 +1112,7 @@ void DrawIntroOverlay()
     DrawRectangle(0, 0, screenW, screenH, Color{8, 10, 15, 255});
 
     int topY = screenH / 2 - 170;
-    DrawCenteredText("NIGHTTIDE", topY, 48, GOLD);
+    DrawCenteredText("REQUIEM", topY, 48, GOLD);
     DrawCenteredText("CROWN OF THE DROWNED ARMADA", topY + 54, 16, Color{150, 195, 235, 255});
     DrawLine(screenW / 2 - 220, topY + 84, screenW / 2 + 220, topY + 84, Fade(GOLD, 0.45f));
 
@@ -1652,8 +1652,8 @@ void DrawTitleOverlay(const Game &game)
     const int titleX = 62;
     const int titleY = std::max(54, static_cast<int>(screenH * 0.10f));
     // Subtle crimson-gold glow behind title
-    UiText("NIGHTTIDE", titleX + 3, titleY + 3, 62, Fade(Color{135, 24, 32, 255}, 0.70f));
-    UiText("NIGHTTIDE", titleX, titleY, 62, GOLD);
+    UiText("REQUIEM", titleX + 3, titleY + 3, 62, Fade(Color{135, 24, 32, 255}, 0.70f));
+    UiText("REQUIEM", titleX, titleY, 62, GOLD);
     DrawRectangle(titleX, titleY + 66, 330, 2, Fade(GOLD, 0.65f));
     DrawPoly({static_cast<float>(titleX) + 165.0f, static_cast<float>(titleY + 67)}, 4, 5.5f, 0.0f, GOLD);
     UiText("CROWN OF THE DROWNED ARMADA", titleX + 2, titleY + 78, 15, Color{215, 194, 158, 255});
@@ -1816,14 +1816,14 @@ void DrawTitleOverlay(const Game &game)
 
         DrawWrappedCenteredText(ri.desc, px + pw / 2, my + mapBox + 18, pw - 56, 15, Color{222, 216, 204, 255});
 
-        // Bottom signature NIGHTTIDE seal bar
-        const char *sealText = "Plunder Gold  ·  Shatter 3 Tide Anchors  ·  Claim the Admiral's Crown";
+        // Bottom signature REQUIEM seal bar
+        const char *sealText = "Plunder Gold  ·  Defeat the Guardians  ·  Shatter the Grand Anchor";
         UiText(sealText, px + (pw - UiMeasure(sealText, 12)) / 2, py + static_cast<int>(p.height) - 30, 12,
                Fade(GOLD, 0.85f));
     }
 
     // Bottom status bar
-    const char *verStr = "NIGHTTIDE  ·  Dark Pirate × Royal Gothic Dungeon RPG   |   Mouse or [W/S] + [ENTER]";
+    const char *verStr = "REQUIEM  ·  Dark Pirate × Royal Gothic Dungeon RPG   |   Mouse or [W/S] + [ENTER]";
     UiText(verStr, 62, screenH - 34, 13, Color{155, 160, 174, 220});
 }
 
@@ -1867,7 +1867,7 @@ void DrawVictoryOverlay(const Game &game)
     DrawCenteredText(TextFormat("Foes Slain: %d   |   Ledger Lore: %d / %d   |   Secrets Found: %d",
                                 game.totalKills, loreFound, static_cast<int>(LORE_ENTRY_COUNT), game.secretsFound),
                      centerY + 62, 17, GOLD);
-    DrawCenteredText(TextFormat("[G] Sail into NIGHTTIDE NG+%d (Keep Upgrades & Relics, Deadlier Foes)", game.ngPlusLevel + 1),
+    DrawCenteredText(TextFormat("[G] Sail into REQUIEM NG+%d (Keep Upgrades & Relics, Deadlier Foes)", game.ngPlusLevel + 1),
                      centerY + 104, 21, Color{255, 170, 75, 255});
     DrawCenteredText("[SPACE] Keep Plundering   |   [ENTER] Fresh New Voyage", centerY + 136, 18, LIGHTGRAY);
     (void)totalLit;

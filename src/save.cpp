@@ -17,7 +17,7 @@ bool SaveGameState(const Game &game, const char *path)
     if (!out.is_open())
         return false;
 
-    out << "NIGHTTIDE_SAVE_V7\n";
+    out << "REQUIEM_SAVE_V7\n";
     out << "CURRENT_ZONE " << game.currentZone << " " << (game.bossDefeated ? 1 : 0) << "\n";
     out << "TIDE_ANCHORS_GLOBAL " << (game.tideAnchorsBroken[0] ? 1 : 0) << " "
         << (game.tideAnchorsBroken[1] ? 1 : 0) << " " << (game.tideAnchorsBroken[2] ? 1 : 0) << "\n";
@@ -128,7 +128,8 @@ bool LoadGameState(Game &game, const char *path)
         return false;
 
     std::string header;
-    if (!std::getline(in, header) || (header != "NIGHTTIDE_SAVE_V6" && header != "NIGHTTIDE_SAVE_V7"))
+    if (!std::getline(in, header) ||
+        (header != "REQUIEM_SAVE_V7" && header != "NIGHTTIDE_SAVE_V6" && header != "NIGHTTIDE_SAVE_V7"))
         return false;
 
     ResetGame(game);

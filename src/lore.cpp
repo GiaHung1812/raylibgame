@@ -4,60 +4,60 @@
 namespace
 {
 constexpr std::array<const char *, 3> INTRO_LINES = {{
-    "Three winters ago, the Great Lighthouse of Oakhaven went dark. Without its flame, the black sea crept inland - a drowning curse men called the Nighttide.",
-    "The crypts woke. The mire swallowed the King's Road. Even the knights sworn to guard the beacon became hollow shells of rusted iron and ember-red eyes.",
-    "You are the last Ash-Bearer. Gather Gold from the fallen, kindle the Shrines of Ember, and cross the drowned realm to face the Warden of the Tide."}};
+    "Three winters ago, the Drowned Royal Armada betrayed Oakhaven Harbor. Under a black eclipse, Lord-Admiral Ser Aldric extinguished the Crown Beacon and bound the fortress beneath an abyssal curse — the Nighttide.",
+    "Cast into the Sunken Bastion for treason, you wake beside a flickering royal candelabra with cold steel in hand. Pirate dead roam the flooded cells, Royal Guards stalk the halls, and cursed aristocrats hoard their blood-stained Doubloons.",
+    "You are the Crownless Corsair. Plunder Gold from the fallen, defeat the Armada Guardians across the Royal Fortress dungeons, and ascend to the Molten Foundry to shatter the Grand Nighttide Anchor."}};
 
 constexpr std::array<ZoneStoryInfo, 4> ZONE_STORIES = {{
-    {"I.", "THE SUNKEN CRYPT", "Where the first Ash-Bearers were sealed in damp stone."},
-    {"II.", "MIRE WOODS", "Drowned pines beneath a weeping sky. Guard your flame from the rain."},
-    {"III.", "ABANDONED MINE", "The miners dug too deep for ember-oil, and woke the shadows below."},
-    {"IV.", "THE OLD LIGHTHOUSE", "Ser Aldric still keeps his silent vigil beside the dead beacon."}}};
+    {"I.", "THE SUNKEN BASTION", "Flooded naval cells beneath the royal harbor, where betrayed corsairs were left to drown."},
+    {"II.", "DROWNED ARISTOCRAT VAULTS", "Sunken noble catacombs and smuggler passages ruled by cursed inquisitors and royal steel."},
+    {"III.", "THE ROYAL OSSUARY", "Imperial gold treasuries lined with ancient bone, shadow wraiths, and gilded traps."},
+    {"IV.", "MOLTEN FLAGSHIP FOUNDRY", "The volcanic royal cannon-forge housing the Grand Nighttide Anchor."}}};
 
 constexpr std::array<LoreEntry, LORE_ENTRY_COUNT> LORE_ENTRIES = {{
-    // Zone 0: Sunken Crypt
-    {0, 0, "OATH OF THE ASH-BEARERS",
-     "When the Lighthouse failed, we carried sparks into the dark. Kindle every Brazier you find - within its warm glow you may open the Shrine of Ember [C] and trade Gold for steel, flasks, and fortitude.",
-     "Remember: should you fall, all Gold you carry stays where your blood spilled. Reclaim it, or lose it forever."},
-    {1, 0, "HOLLOW IRON",
-     "The Cursed Guards once wore the crest of Oakhaven. Their heavy blades will cleave a reckless traveler in three strokes. Do not trade blows blindly - watch their raised blade, time your Parry [RMB], and drive home a Riposte.",
-     "A staggered knight yields double damage and spills a rich purse of Gold."},
-    {2, 0, "WHISPERS BEHIND STONE",
-     "Old masons hid tribute vaults and shortcuts behind thin mortar. Look closely for stone walls veined with faint golden cracks - two heavy strikes or a single Fireball will bring them crashing down.",
-     "The bold are rewarded where the hurried walk past."},
+    // Zone 0: The Sunken Bastion
+    {0, 0, "THE CORSAIR'S CODE",
+     "Stand by any glowing royal candelabra to rest [B] or open the Corsair's Forge [C], trading plundered Gold for sharper blades, arcane power, and iron fortitude.",
+     "Remember: should you fall, every Gold coin stays at your Bloodstain. Reclaim your purse before dying again, or the Nighttide claims it forever."},
+    {1, 0, "MORION & ROYAL STEEL",
+     "The Royal Cursed Guards still march in formation behind iron bucklers. Light slashes glance off their raised shields — shatter their guard with a 3rd-hit Thrust, a charged Cinder Cleave [Hold LMB], or a timed Parry [RMB] into Riposte.",
+     "Watch for the Crimson flash of Crypt Brutes: Unblockable smashes must be evaded with Quickstep [Q]."},
+    {2, 0, "ROYAL POWDER KEGS",
+     "The harbor garrison stacked red-banded gunpowder barrels along these vaults. One sword strike or Fireball triggers a chain blast that incinerates entire boarding parties.",
+     "Keep your distance when lighting the fuse — gunpowder respects neither pirate nor crown."},
 
-    // Zone 1: Mire Woods
-    {3, 1, "THE DROWNED ROAD",
-     "Rain never truly leaves the Mire. When the storm rolls in, open Braziers hiss and die within moments. Spend your Gold while the fire lives, or seek shelter in stone halls beyond the trees.",
-     "Carry spare Fuel, for night falls fast beneath the canopy."},
-    {4, 1, "CHILDREN OF THE MIST",
-     "Shadow Wraiths drink the darkness around them. Plain steel barely scratches their shrouded forms in unlit woods - draw them into Brazier firelight, or burn away their shroud with the Ember Staff [2].",
-     "Fire reveals what shadow conceals."},
-    {5, 1, "ALDRIC'S DISPATCH",
-     "By order of Commander Aldric: seal the forest gate and hold the pass. If the Mire swallows the mine road, no oil will reach the Lighthouse before the solstice. Stand fast, brothers.",
-     "- Wax seal broken, stained with black salt water."},
+    // Zone 1: Drowned Aristocrat Vaults
+    {3, 1, "LEDGER OF THE DROWNED COURT",
+     "When the crown treasury ran dry, the nobles struck a pact with the black sea. In exchange for eternal gold, they flooded the harbor vaults and sealed their own guests behind iron doors.",
+     "- Royal Purser's Ledger, stained with seawater and crimson wax."},
+    {4, 1, "THE INQUISITOR'S HEX",
+     "Skull Wizards of the Drowned Armada weave cursed Dark Orbs from afar. Do not merely flee their bolts — raise your blade at the exact instant of impact [RMB] to Spell-Parry and hurl the blast straight back into their ribs.",
+     "Inquisitor Salazar guards Tide Anchor II behind a volley of cursed fire."},
+    {5, 1, "ADMIRAL'S WARRANT OF EXECUTION",
+     "By decree of Lord-Admiral Ser Aldric: seize the Corsair Captain, lock the Ember Staff inside the lower bastion, and bind the three Tide Anchors so no rebel blade may breach the Molten Foundry.",
+     "- Royal Seal of the Armada, cracked cleanly in half."},
 
-    // Zone 2: Abandoned Mine
-    {6, 2, "THE DEEP SEAM",
-     "For forty days we hammered beneath the cliff seeking ember-oil. On the forty-first, the rock gave way to a salt-wet vault older than Oakhaven itself. The lanterns turned blue, and the dead climbed out.",
-     "- Foreman's Log, Shaft IV."},
-    {7, 2, "IRON TEETH",
-     "We laid iron spike grates across the narrow tunnels to slow the hollow guards. Listen for the rattle of chains beneath your boots - step clear when the grates glow red, or lure the dead across them.",
-     "The mine cares not whose blood coats its iron."},
-    {8, 2, "THE LAST SHIPMENT",
-     "No carts left for the Lighthouse. The knights who stayed behind are turning hollow one by one. Commander Aldric barred the courtyard doors with the final ember. Whoever reads this: bring fire to the cliff.",
-     "- Scratched into timber beside an empty oil cask."},
+    // Zone 2: The Royal Ossuary
+    {6, 2, "VAULT OF STOLEN CROWNS",
+     "Every doubloon torn from rival fleets was piled inside the Royal Ossuary. Hidden within secret walls and Phantom Night Chests lie five Ancient Relics — equip up to two in your Ledger [Tab] to reshape your fighting style.",
+     "Fortune favors the boldest corsair under the Nighttide moon."},
+    {7, 2, "MADAME BELLAMY'S LANTERN",
+     "Shadow Wraiths drink the gloom of the Ossuary vaults, shrugging off cold steel and blinking behind careless blades. Drag them into candlelight or sear them with Ember Staff [2] and Cinder Cleave to strip away their veil.",
+     "Fire unmasks every phantom of the drowned fleet."},
+    {8, 2, "IRON TEETH OF THE TREASURY",
+     "Royal wardens rigged iron spike grates across the vault corridors to impale thieves. Listen for the chain rattle — step clear when the grates gleam red, or shove your pursuers straight onto the spikes with Ember Nova [RMB].",
+     "The treasury floor drinks noble and pirate blood alike."},
 
-    // Zone 3: Old Lighthouse
-    {9, 3, "THE NIGHT THE LENS CRACKED",
-     "The tide rose higher than the seawall without a wind. A pillar of cold mist struck the lantern room, and the great mirror shattered like ice. In one heartbeat, the coast vanished into endless night.",
-     "- Lighthouse Keeper's Almanac, Final Entry."},
-    {10, 3, "VOW OF THE WARDEN",
-     "I feel the black salt creeping into my lungs and armor. Soon I will forget my own name. Let no weak spark pass this courtyard - only one who can endure my blade is worthy to relight Oakhaven.",
-     "- Carved in deep steel by Ser Aldric, Warden of the Tide."},
-    {11, 3, "BEFORE THE BEACON",
-     "Here stands the final Shrine before the courtyard. Spend every coin of Gold you have bled for - temper your blade, bind your Iron Ward, and fill your flasks. Beyond the pillars waits the Warden.",
-     "May your flame outlast the Nighttide."}}};
+    // Zone 3: Molten Flagship Foundry
+    {9, 3, "THE NIGHT THE FLEET BURNED",
+     "To forge cursed cannons for his immortal armada, Lord-Admiral Aldric cracked open the volcanic seam beneath the fortress. Molten rivers swallowed the drydocks, turning the lower sanctum into a furnace of iron and ash.",
+     "- Master Shipwright's Final Log, Molten Foundry."},
+    {10, 3, "OATH OF THE DROWNED ADMIRAL",
+     "The crown abandoned us to rot, so I crowned myself in black salt and fire. Let the Crownless Corsair climb from the bilge if they dare — only steel tempered in blood may take this flagship.",
+     "- Etched in sea-steel by Lord-Admiral Ser Aldric."},
+    {11, 3, "HEART OF THE NIGHTTIDE",
+     "Spend every last Doubloon at the Forge [C], equip your sharpest Relics [Tab], and check your Cartographer's Map [M]. Fight through the Molten Foundry's garrison and shatter the Grand Nighttide Anchor.",
+     "May your blade outlast the Nighttide."}}};
 } // namespace
 
 const LoreEntry &GetLoreEntry(int id)
@@ -98,54 +98,54 @@ KeeperDialogue GetKeeperDialogue(int highestZoneReached, bool bossDefeated, int 
     if (bossDefeated)
     {
         return {
-            "MARROW, THE LAST ASH-KEEPER",
-            "AFTER THE BEACON",
-            "The sea-wind smells of salt instead of rot... You actually broke Ser Aldric's vigil and returned fire to Oakhaven's spire.",
-            "Yet the black tide only sleeps beneath the cliff. Should you dare begin a deeper NG+ vigil, bring every ounce of tempered steel you have forged.",
-            "Tip: Check [Tab] Codex for unread Lore Tablets or press [ESC] to save your legacy."};
+            "QUARTERMASTER MARROW",
+            "CROWN OF THE DROWNED FLEET",
+            "By the old flags... you shattered the Grand Nighttide Anchor and broke the Armada's curse. For the first time in three winters, the harbor air smells of clean salt.",
+            "Yet cursed gold never stays quiet for long. If you've the nerve for a deadlier NG+ voyage, keep your forged blade and Relics close, Captain.",
+            "Tip: Check [Tab] Corsair Ledger for Relics & Lore, or press [ESC] to save your voyage."};
     }
     if (ngPlusLevel > 0)
     {
         return {
-            "MARROW, THE LAST ASH-KEEPER",
-            "THE RECURRING NIGHTTIDE (NG+)",
-            "Again the lighthouse lens fractures, and again you wake beside my lantern. The fallen rise fiercer in each cycle, yet they carry heavier purses of Gold.",
-            "Trust your Quickstep [Q] and Parry [RMB] - raw armor alone will not save even a veteran Ash-Bearer here.",
-            "Tip: Press [Q] or [L-Alt] to Quickstep through lethal strikes, and shatter Cursed Guard shields with your 3rd-hit Thrust or Ember Staff [2]."};
+            "QUARTERMASTER MARROW",
+            "THE CURSED VOYAGE REPEATS (NG+)",
+            "Back in the Sunken Bastion again, Captain? The Armada's dead hit harder in every tide-cycle, though their pockets jingle with far richer royal Doubloons.",
+            "Lean on Quickstep [Q], Spell Parry [RMB], and your equipped Relics [Tab] — brute force alone won't carry you to the Foundry this time.",
+            "Tip: Hold [LMB] to unleash Cinder Cleave through Royal Guard shields, and use [M] to chart the vaults."};
     }
     if (highestZoneReached >= 3)
     {
         return {
-            "MARROW, THE LAST ASH-KEEPER",
-            "AT THE LIGHTHOUSE GATES",
-            "So you have reached the cliff at last. Ser Aldric was the finest knight Oakhaven ever knew - honor him by giving him a clean death.",
-            "Spend every coin of Gold at the Shrine [C] before entering his courtyard. His second phase summons Shadow Wraiths out of the storm.",
-            "Tip: Keep a Brazier lit or wield the Ember Staff [2] to melt his summoned Wraiths fast."};
+            "QUARTERMASTER MARROW",
+            "GATES OF THE MOLTEN FOUNDRY",
+            "So you've reached the Flagship Foundry at last. The Armada's elite garrison guards the Grand Nighttide Anchor inside the volcanic sanctum.",
+            "Cut through the Royal Guards and Executioners, then shatter the Grand Anchor to lift the curse from Oakhaven Harbor.",
+            "Tip: Spend all Gold at the Forge [C] and use Ember Nova [RMB on Staff] to blast foes into the lava!"};
     }
     if (highestZoneReached >= 2)
     {
         return {
-            "MARROW, THE LAST ASH-KEEPER",
-            "THE DEEP SHAFTS",
-            "The Abandoned Mine still reeks of ember-oil and iron rust. Watch the floor grates down there - the miners' spike traps kill both pilgrim and dead alike.",
-            "Break walls veined with golden cracks; the old foremen hid vaults of Gold behind thin masonry.",
-            "Tip: Cursed Guards raise their shields mid-duel. Shatter their guard with a Thrust [3rd hit] or Fireball [2]."};
+            "QUARTERMASTER MARROW",
+            "THE ROYAL OSSUARY",
+            "The Royal Ossuary is thick with aristocrat gold, iron spike grates, and Madame Bellamy's phantom crew. Keep your wits sharp in those shadowed halls.",
+            "Watch for red-banded powder kegs near enemy packs — one slash or Fireball will clear half a vault in a heartbeat.",
+            "Tip: Press [M] anytime to check your Cartographer's Map for Tide Anchors, Locked Doors, and Guardians."};
     }
     if (highestZoneReached >= 1)
     {
         return {
-            "MARROW, THE LAST ASH-KEEPER",
-            "BEYOND THE MIRE",
-            "You crossed into the Mire Woods and lived to tell of it. Never trust an open fire when the sky weeps - rain drowns outdoor Braziers in seconds.",
-            "Shadow Wraiths blink through the mist when left in the dark, but firelight pins them down and strips away their shroud.",
-            "Tip: Lure Shadow Wraiths near a lit Brazier or burn them with the Ember Staff [2]."};
+            "QUARTERMASTER MARROW",
+            "THE ARISTOCRAT VAULTS",
+            "Made it past Captain Blackwake and into the Drowned Aristocrat Vaults, eh? Mind the Skull Wizards down there — Inquisitor Salazar's crew loves pelting corsairs from range.",
+            "Time a Parry [RMB] right as a Dark Orb hits your blade and you'll send it screaming straight back at the bastard who cast it.",
+            "Tip: Open [Tab] to equip the Relics you've claimed from Mini-Bosses and Secret Chests!"};
     }
     return {
-        "MARROW, THE LAST ASH-KEEPER",
-        "THE FIRST EMBER",
-        "Ah... another Ash-Bearer wakes in the Sunken Crypt. Warm your hands by a lit Brazier, press [C] to open the Shrine of Ember, and trade Gold for stronger steel.",
-        "Move with care. If you fall, all Gold you carry remains at your bloodstain - reclaim it before dying again, or the Nighttide claims it forever.",
-        "Tip: [Q] Quickstep dodges attacks, [RMB] Parries swings, [Tab] opens your Journey Codex."};
+        "QUARTERMASTER MARROW",
+        "MUTINY IN THE BASTION",
+        "Easy now, Captain... they threw you in the Sunken Bastion to rot, yet the ember kept you breathing. Stand by any candelabra to rest [B] or spend plundered Gold at the Forge [C].",
+        "Claim the Sacred Ember Staff deeper in these cells, break Captain Blackwake's grip on Tide Anchor I, and never let the Nighttide swallow your dropped Gold.",
+        "Tip: [Hold LMB] Cinder Cleave  |  [RMB] Parry & Spell Reflect  |  [Q] Quickstep  |  [M] Full Map"};
 }
 
 const char *GetCurrentObjectiveText(int currentZone, int highestZoneReached, bool bossDefeated, int ngPlusLevel)
@@ -153,19 +153,19 @@ const char *GetCurrentObjectiveText(int currentZone, int highestZoneReached, boo
     (void)highestZoneReached;
     if (bossDefeated)
         return (ngPlusLevel > 0)
-                   ? "Oakhaven endures another cycle. Explore freely or begin the next NG+ Vigil."
-                   : "The Great Lighthouse burns anew. Explore remaining secrets or enter NG+ from Victory.";
+                   ? "The Drowned Armada bows to the Crownless Corsair. Explore freely or begin the next NG+ Voyage."
+                   : "The Grand Nighttide Anchor is shattered. Plunder remaining secrets & Relics, or launch NG+ from Victory.";
     switch (currentZone)
     {
     case 0:
-        return "Find the Brass Key in the Sunken Crypt, kindle a Brazier, and cross the Portal to Mire Woods.";
+        return "Claim the Ember Staff, defeat Captain Blackwake to shatter Tide Anchor I, and breach the Sunken Bastion.";
     case 1:
-        return "Brave the rain-drenched Mire Woods, unlock the forest gate, and reach the Abandoned Mine.";
+        return "Cross the Drowned Aristocrat Vaults, defeat Inquisitor Salazar, and shatter Tide Anchor II.";
     case 2:
-        return "Survive the Abandoned Mine's spike grates & Cursed Guards to ascend toward the Old Lighthouse.";
+        return "Plunder the Royal Ossuary, defeat Madame Bellamy to shatter Tide Anchor III, and unlock the Foundry.";
     case 3:
     default:
-        return "Prepare at the final Shrine of Ember, enter the courtyard, and defeat Ser Aldric, Warden of the Tide.";
+        return "Forge your steel at the final candelabra, breach the Molten Foundry, and shatter the Grand Nighttide Anchor.";
     }
 }
 

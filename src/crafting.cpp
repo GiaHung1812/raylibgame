@@ -3,14 +3,13 @@
 
 namespace
 {
-constexpr std::array<CraftRecipe, 7> RECIPES = {{
-    {"Health Flask (+1)", "Restores 38 HP [H]", 0},
-    {"Mana Flask (+1)", "Restores 55 MP [J]", 0},
-    {"Brazier Fuel (+1)", "Kindles 1 Brazier [E]", 0},
-    {"Temper Ashen Blade", "+18% Longsword DMG", 5},
-    {"Kindle Ember Staff", "+20% Fireball DMG & +15 MP", 5},
-    {"Vow of Vitality", "+20 Max HP & Full Heal", 5},
-    {"Iron Ward", "-10% All Damage Taken", 4},
+constexpr std::array<CraftRecipe, 6> RECIPES = {{
+    {"Crimson Rum Flask (+1)", "Restores 38 HP [H]", 0},
+    {"Abyssal Mana Vial (+1)", "Restores 55 MP [J]", 0},
+    {"Temper Corsair Blade", "+18% Sword & Cleave DMG", 5},
+    {"Kindle Ember Staff", "+20% Fireball/Nova DMG & +15 MP", 5},
+    {"Corsair's Grit", "+20 Max HP & Full Heal", 5},
+    {"Royal Brigandine Ward", "-10% All Damage Taken", 4},
 }};
 
 constexpr std::array<int, 5> BLADE_COSTS = {60, 115, 185, 280, 400};
@@ -35,13 +34,13 @@ int GetCraftRecipeLevel(const Player &player, int index)
 {
     switch (index)
     {
-    case 3:
+    case 2:
         return player.meleeUpgradeLevel;
-    case 4:
+    case 3:
         return player.staffUpgradeLevel;
-    case 5:
+    case 4:
         return player.vitalityUpgradeLevel;
-    case 6:
+    case 5:
         return player.armorUpgradeLevel;
     default:
         return 0;
@@ -57,23 +56,21 @@ int GetCraftRecipeGoldCost(const Player &player, int index)
     case 1:
         return 30; // Mana Flask
     case 2:
-        return 25; // Brazier Fuel
-    case 3:
     {
         int lv = player.meleeUpgradeLevel;
         return (lv >= 0 && lv < static_cast<int>(BLADE_COSTS.size())) ? BLADE_COSTS[static_cast<size_t>(lv)] : 0;
     }
-    case 4:
+    case 3:
     {
         int lv = player.staffUpgradeLevel;
         return (lv >= 0 && lv < static_cast<int>(STAFF_COSTS.size())) ? STAFF_COSTS[static_cast<size_t>(lv)] : 0;
     }
-    case 5:
+    case 4:
     {
         int lv = player.vitalityUpgradeLevel;
         return (lv >= 0 && lv < static_cast<int>(VITALITY_COSTS.size())) ? VITALITY_COSTS[static_cast<size_t>(lv)] : 0;
     }
-    case 6:
+    case 5:
     {
         int lv = player.armorUpgradeLevel;
         return (lv >= 0 && lv < static_cast<int>(ARMOR_COSTS.size())) ? ARMOR_COSTS[static_cast<size_t>(lv)] : 0;
@@ -116,22 +113,19 @@ bool TryCraftRecipe(Player &player, int index)
         player.inventory[ItemType::ManaPotion] += 1;
         break;
     case 2:
-        player.inventory[ItemType::Fuel] += 1;
-        break;
-    case 3:
         player.meleeUpgradeLevel++;
         break;
-    case 4:
+    case 3:
         player.staffUpgradeLevel++;
         player.maxMana += 15.0f;
         player.mana = player.maxMana;
         break;
-    case 5:
+    case 4:
         player.vitalityUpgradeLevel++;
         player.maxHealth += 20.0f;
         player.health = player.maxHealth;
         break;
-    case 6:
+    case 5:
         player.armorUpgradeLevel++;
         break;
     default:

@@ -11,6 +11,130 @@ namespace
 {
 Font g_uiFont{};
 bool g_hasCustomFont = false;
+std::array<Texture2D, 4> g_realmPreviews{};
+
+struct MenuRealmInfo
+{
+    const char *roman;
+    const char *name;
+    const char *tier;
+    const char *desc;
+};
+
+constexpr std::array<MenuRealmInfo, 4> MENU_REALMS = {{
+    {"I", "THE SUNKEN BASTION", "ACT I  ·  NAVAL PRISON",
+     "Flooded royal cells beneath Oakhaven Harbor. Claim the Ember Staff, duel Captain Blackwake, and shatter Tide Anchor I."},
+    {"II", "DROWNED ARISTOCRAT VAULTS", "ACT II  ·  NOBLE CATACOMBS",
+     "Sunken court halls of locked iron gates, sliding rune switches, Skull Wizards, and Inquisitor Salazar guarding Tide Anchor II."},
+    {"III", "THE ROYAL OSSUARY", "ACT III  ·  CURSED TREASURY",
+     "Imperial vaults steeped in stolen gold and shadow. Detonate royal powder kegs, outwit Madame Bellamy, and shatter Tide Anchor III."},
+    {"IV", "MOLTEN FLAGSHIP FOUNDRY", "ACT IV  ·  ADMIRAL'S KEEP",
+     "A blazing volcanic cannon-foundry spanning molten chasms. Breach the inner sanctum and shatter the Grand Nighttide Anchor."},
+}};
+
+struct TitleMenuLayout
+{
+    int btnCount = 5;
+    Rectangle buttons[6]{};
+    int actionIds[6]{}; // 0=Continue, 1=NewGame, 2=RealmSelect, 3=Options, 4=Controls, 5=Quit
+    Rectangle rightPanel{};
+    Rectangle sensSlider{};
+    Rectangle volSlider{};
+    Rectangle visModeBtn{};
+    Rectangle fullscreenBtn{};
+};
+
+TitleMenuLayout ComputeTitleMenuLayout(bool hasSave)
+{
+    TitleMenuLayout L{};
+    int sw = GetScreenWidth();
+    int sh = GetScreenHeight();
+
+    float btnX = 62.0f;
+    float btnW = 330.0f;
+    float btnH = 46.0f;
+    float gap = 11.0f;
+    float startY = std::max(210.0f, static_cast<float>(sh) * 0.34f);
+
+    int idx = 0;
+    if (hasSave)
+    {
+        L.actionIds[idx++] = 0; // Continue Pilgrimage
+        L.actionIds[idx++] = 1; // New Pilgrimage
+    }
+    else
+    {
+        L.actionIds[idx++] = 1; // Begin Pilgrimage
+    }
+    L.actionIds[idx++] = 2; // Realm Select
+    L.actionIds[idx++] = 3; // Options
+    L.actionIds[idx++] = 4; // Controls
+    L.actionIds[idx++] = 5; // Quit
+    L.btnCount = idx;
+
+    for (int i = 0; i < L.btnCount; ++i)
+        L.buttons[i] = {btnX, startY + static_cast<float>(i) * (btnH + gap), btnW, btnH};
+
+    float panelW = std::min(460.0f, static_cast<float>(sw) * 0.38f);
+    float panelH = 456.0f;
+    float panelX = static_cast<float>(sw) - panelW - 58.0f;
+    float panelY = std::max(122.0f, (static_cast<float>(sh) - panelH) * 0.52f);
+    L.rightPanel = {panelX, panelY, panelW, panelH};
+
+    L.sensSlider = {panelX + 34.0f, panelY + 122.0f, panelW - 68.0f, 18.0f};
+    L.volSlider = {panelX + 34.0f, panelY + 206.0f, panelW - 68.0f, 18.0f};
+    L.visModeBtn = {panelX + 34.0f, panelY + 272.0f, panelW - 68.0f, 44.0f};
+    L.fullscreenBtn = {panelX + 34.0f, panelY + 334.0f, panelW - 68.0f, 44.0f};
+    return L;
+}
+
+TitleMenuLayout ComputePauseMenuLayout()
+{
+    TitleMenuLayout L{};
+    int sw = GetScreenWidth();
+    int sh = GetScreenHeight();
+
+    float btnX = 62.0f;
+    float btnW = 330.0f;
+    float btnH = 46.0f;
+    float gap = 11.0f;
+    float startY = std::max(210.0f, static_cast<float>(sh) * 0.34f);
+
+    // 0=Resume, 1=Save, 2=Options, 3=Controls, 4=MainMenu, 5=Quit
+    L.btnCount = 6;
+    for (int i = 0; i < L.btnCount; ++i)
+    {
+        L.actionIds[i] = i;
+        L.buttons[i] = {btnX, startY + static_cast<float>(i) * (btnH + gap), btnW, btnH};
+    }
+
+    float panelW = std::min(460.0f, static_cast<float>(sw) * 0.38f);
+    float panelH = 456.0f;
+    float panelX = static_cast<float>(sw) - panelW - 58.0f;
+    float panelY = std::max(122.0f, (static_cast<float>(sh) - panelH) * 0.52f);
+    L.rightPanel = {panelX, panelY, panelW, panelH};
+
+    L.sensSlider = {panelX + 34.0f, panelY + 122.0f, panelW - 68.0f, 18.0f};
+    L.volSlider = {panelX + 34.0f, panelY + 206.0f, panelW - 68.0f, 18.0f};
+    L.visModeBtn = {panelX + 34.0f, panelY + 272.0f, panelW - 68.0f, 44.0f};
+    L.fullscreenBtn = {panelX + 34.0f, panelY + 334.0f, panelW - 68.0f, 44.0f};
+    return L;
+}
+
+void DrawGothicFrame(Rectangle r, Color bg, Color border)
+{
+    DrawRectangleRec(r, bg);
+    DrawRectangleLinesEx(r, 1.5f, border);
+    Rectangle inner = {r.x + 5.0f, r.y + 5.0f, r.width - 10.0f, r.height - 10.0f};
+    DrawRectangleLinesEx(inner, 1.0f, Fade(border, 0.35f));
+
+    // Ornate golden corner diamond accents (NIGHTTIDE signature!)
+    float cx[2] = {r.x + 5.0f, r.x + r.width - 5.0f};
+    float cy[2] = {r.y + 5.0f, r.y + r.height - 5.0f};
+    for (float x : cx)
+        for (float y : cy)
+            DrawPoly({x, y}, 4, 4.5f, 0.0f, border);
+}
 
 int UiMeasure(const char *text, int fontSize)
 {
@@ -214,7 +338,8 @@ void DrawMinimap(const Game &game, int frameX, int frameY, int frameSize)
     {
         if (door.isOpen || !IsTileExplored(world, door.gridX, door.gridY))
             continue;
-        DrawRectangle(originX + door.gridX * cellPx, originY + door.gridY * cellPx, cellPx, cellPx, GOLD);
+        Color dCol = door.isLocked ? GOLD : Color{180, 120, 72, 255};
+        DrawRectangle(originX + door.gridX * cellPx, originY + door.gridY * cellPx, cellPx, cellPx, dCol);
     }
 
     for (const auto &pickup : world.pickups)
@@ -255,12 +380,15 @@ void DrawMinimap(const Game &game, int frameX, int frameY, int frameSize)
     {
         if (chest.isOpen)
             continue;
+        if (chest.isNightOnly && !game.lighting.isNight)
+            continue;
         int gx = 0, gy = 0;
         WorldToGrid(grid, chest.position, gx, gy);
         if (!IsTileExplored(world, gx, gy))
             continue;
         Vector2 mp = worldToMap(chest.position);
-        Color col = chest.isSecret ? Color{225, 115, 255, 255} : GOLD;
+        Color col = chest.isNightOnly ? Color{110, 230, 255, 255}
+                                      : (chest.isSecret ? Color{225, 115, 255, 255} : GOLD);
         DrawRectangle(static_cast<int>(mp.x) - 3, static_cast<int>(mp.y) - 3, 6, 6, col);
         DrawRectangleLines(static_cast<int>(mp.x) - 3, static_cast<int>(mp.y) - 3, 6, 6, WHITE);
     }
@@ -271,18 +399,6 @@ void DrawMinimap(const Game &game, int frameX, int frameY, int frameSize)
         float pulse = 4.5f + 1.5f * sinf(game.elapsedTime * 5.0f);
         DrawCircleV(mp, pulse, Fade(GOLD, 0.40f));
         DrawCircleV(mp, 2.8f, YELLOW);
-    }
-
-    if (world.hasKeeperNpc)
-    {
-        int gx = 0, gy = 0;
-        WorldToGrid(grid, world.keeperPos, gx, gy);
-        if (IsTileExplored(world, gx, gy))
-        {
-            Vector2 mp = worldToMap(world.keeperPos);
-            DrawCircleV(mp, 3.6f, Color{145, 235, 255, 255});
-            DrawCircleV(mp, 1.8f, WHITE);
-        }
     }
 
     if (world.hasStaffAltar && !world.staffAltarTaken)
@@ -307,6 +423,20 @@ void DrawMinimap(const Game &game, int frameX, int frameY, int frameSize)
         Vector2 mp = worldToMap(portal.position);
         DrawCircleV(mp, 3.8f, portal.isReturn ? Color{160, 100, 255, 255} : SKYBLUE);
         DrawCircleV(mp, 1.8f, WHITE);
+    }
+
+    for (const auto &ta : world.tideAnchors)
+    {
+        if (ta.destroyed)
+            continue;
+        int gx = 0, gy = 0;
+        WorldToGrid(grid, ta.position, gx, gy);
+        if (!world.isOpenWorld && !IsTileExplored(world, gx, gy))
+            continue;
+        Vector2 mp = worldToMap(ta.position);
+        float pulse = 4.5f + 1.4f * sinf(game.elapsedTime * 5.0f);
+        DrawCircleV(mp, pulse, Fade(Color{175, 85, 255, 255}, 0.42f));
+        DrawCircleV(mp, 2.8f, Color{225, 165, 255, 255});
     }
 
     for (const auto &brazier : world.braziers)
@@ -418,6 +548,142 @@ void DrawWeaponHotbar(const Game &game, int screenW, int screenH)
     }
 }
 
+void DrawOpenWorldCompass(const Game &game, int screenW)
+{
+    const World &world = GetActiveZone(game).world;
+    if (!world.isOpenWorld)
+        return;
+
+    const int barW = 420;
+    const int barH = 26;
+    const int barX = (screenW - barW) / 2;
+    const int barY = 10;
+
+    DrawRectangle(barX, barY, barW, barH, Fade(Color{10, 12, 18, 255}, 0.72f));
+    DrawRectangleLines(barX, barY, barW, barH, Fade(GOLD, 0.42f));
+    // Center tick
+    DrawLine(screenW / 2, barY, screenW / 2, barY + 5, GOLD);
+
+    Vector3 fwd = GetCameraForward(game.camera);
+    float camHeading = atan2f(fwd.x, -fwd.z); // 0 = North (-Z), +PI/2 = East (+X)
+    constexpr float halfFov = 1.38f;          // ~79 deg half-span
+
+    auto wrapAngle = [](float a) -> float
+    {
+        while (a > PI)
+            a -= 2.0f * PI;
+        while (a < -PI)
+            a += 2.0f * PI;
+        return a;
+    };
+
+    auto headingToX = [&](float targetHeading, int &outX) -> bool
+    {
+        float diff = wrapAngle(targetHeading - camHeading);
+        if (fabsf(diff) > halfFov)
+            return false;
+        outX = screenW / 2 + static_cast<int>((diff / halfFov) * (barW * 0.46f));
+        return true;
+    };
+
+    // Cardinal & intercardinal markers
+    struct Cardinal
+    {
+        const char *label;
+        float angle;
+        bool major;
+    };
+    static constexpr Cardinal CARDINALS[8] = {
+        {"N", 0.0f, true},
+        {"NE", PI * 0.25f, false},
+        {"E", PI * 0.5f, true},
+        {"SE", PI * 0.75f, false},
+        {"S", PI, true},
+        {"SW", -PI * 0.75f, false},
+        {"W", -PI * 0.5f, true},
+        {"NW", -PI * 0.25f, false}};
+
+    for (const auto &c : CARDINALS)
+    {
+        int cx = 0;
+        if (headingToX(c.angle, cx))
+        {
+            int fs = c.major ? 14 : 11;
+            int tw = UiMeasure(c.label, fs);
+            Color col = (c.label[0] == 'N' && c.label[1] == '\0')
+                            ? GOLD
+                            : (c.major ? RAYWHITE : Color{155, 162, 178, 220});
+            UiText(c.label, cx - tw / 2, barY + (c.major ? 6 : 8), fs, col);
+        }
+    }
+
+    auto plotPoi = [&](Vector3 pos, Color col, int style)
+    {
+        float dx = pos.x - game.player.position.x;
+        float dz = pos.z - game.player.position.z;
+        if (dx * dx + dz * dz < 9.0f)
+            return;
+        float h = atan2f(dx, -dz);
+        int px = 0;
+        if (!headingToX(h, px))
+            return;
+        int py = barY + barH / 2;
+        if (style == 0)
+        {
+            // Tide Anchor diamond
+            DrawPoly({static_cast<float>(px), static_cast<float>(py)}, 4, 5.5f, 0.0f, col);
+            DrawPolyLines({static_cast<float>(px), static_cast<float>(py)}, 4, 5.5f, 0.0f, WHITE);
+        }
+        else if (style == 1)
+        {
+            // North Lighthouse spire triangle
+            DrawTriangle({static_cast<float>(px), static_cast<float>(py - 6)},
+                         {static_cast<float>(px - 5), static_cast<float>(py + 5)},
+                         {static_cast<float>(px + 5), static_cast<float>(py + 5)}, col);
+        }
+        else if (style == 2)
+        {
+            // Lit Brazier warm pip
+            DrawCircle(px, py + 4, 3.0f, col);
+        }
+        else
+        {
+            // Staff Altar / Bloodstain star dot
+            DrawCircle(px, py, 4.0f, col);
+            DrawCircleLines(px, py, 5.0f, WHITE);
+        }
+    };
+
+    // Plot Lit Braziers
+    for (const auto &b : world.braziers)
+    {
+        if (b.isLit)
+            plotPoi(b.position, ORANGE, 2);
+    }
+    // Plot Staff Altar if unclaimed
+    if (world.hasStaffAltar && !world.staffAltarTaken)
+        plotPoi(world.staffAltarPos, Color{255, 185, 65, 255}, 3);
+    // Plot Bloodstain if active
+    if (game.droppedGold.active && game.droppedGold.zoneIndex == game.currentZone)
+        plotPoi(game.droppedGold.position, RED, 3);
+    // Plot North Lighthouse beacon at (0, -73)
+    int remAnchors = CountRemainingTideAnchors(world);
+    plotPoi({0.0f, 0.0f, -73.0f}, (remAnchors == 0) ? GOLD : SKYBLUE, 1);
+    // Plot Intact Tide Anchors (highest visibility!)
+    for (const auto &ta : world.tideAnchors)
+    {
+        if (!ta.destroyed)
+            plotPoi(ta.position, Color{205, 115, 255, 255}, 0);
+    }
+
+    // Compact Tide Anchor objective pill directly under compass
+    const char *objLabel = (remAnchors > 0)
+                               ? TextFormat("TIDE ANCHORS REMAINING: %d / 3   (Break East / West / South)", remAnchors)
+                               : "NIGHTTIDE WARD SHATTERED — ASCEND NORTH LIGHTHOUSE";
+    Color objCol = (remAnchors > 0) ? Color{215, 165, 255, 255} : GOLD;
+    DrawCenteredText(objLabel, barY + barH + 5, 13, objCol);
+}
+
 void DrawHUD(const Game &game)
 {
     const ZoneState &zone = GetActiveZone(game);
@@ -428,25 +694,25 @@ void DrawHUD(const Game &game)
 
     DrawEnemyHealthBars(game);
     DrawFloatingNumbers(game);
+    DrawOpenWorldCompass(game, screenW);
 
-    // Top-center Boss Health Bar when Boss is active in the current zone
+    // Top-center Named Mini-Boss Guardian Health Bar when active in the current zone!
     for (const auto &enemy : world.enemies)
     {
-        if (enemy.type == EnemyType::Boss && enemy.state != EnemyState::Dead &&
+        if (enemy.isMiniBoss && enemy.state != EnemyState::Dead &&
             (enemy.state != EnemyState::Idle || enemy.health < enemy.maxHealth))
         {
             const int bw = 460;
             const int bh = 20;
             const int bx = (screenW - bw) / 2;
-            const int by = 52;
+            const int by = world.isOpenWorld ? 82 : 52;
             float ratio = (enemy.maxHealth > 0.0f) ? Clamp(enemy.health / enemy.maxHealth, 0.0f, 1.0f) : 0.0f;
-            const char *title = (enemy.bossPhase >= 2)
-                                    ? "WARDEN OF THE TIDE  [PHASE II - ENRAGED]"
-                                    : "WARDEN OF THE TIDE  [PHASE I]";
-            DrawCenteredText(title, by - 22, 18, (enemy.bossPhase >= 2) ? Color{255, 95, 110, 255} : GOLD);
+            const char *title = TextFormat("%s  [GUARDIAN]", GetEnemyDisplayName(enemy));
+            Color barCol = Color{198, 56, 36, 255};
+            Color titleCol = Color{255, 198, 92, 255};
+            DrawCenteredText(title, by - 22, 18, titleCol);
             DrawRectangle(bx - 2, by - 2, bw + 4, bh + 4, Fade(BLACK, 0.80f));
-            DrawRectangle(bx, by, static_cast<int>(bw * ratio), bh,
-                          (enemy.bossPhase >= 2) ? Color{215, 30, 75, 255} : Color{165, 35, 125, 255});
+            DrawRectangle(bx, by, static_cast<int>(bw * ratio), bh, barCol);
             DrawRectangleLines(bx - 2, by - 2, bw + 4, bh + 4, GOLD);
             DrawCenteredText(TextFormat("%.0f / %.0f", enemy.health, enemy.maxHealth), by + 2, 15, WHITE);
             break;
@@ -492,7 +758,22 @@ void DrawHUD(const Game &game)
     if (player.isBlocking)
         DrawCircleLines(midX, midY, 9.0f, crosshairColor);
 
-    if (IsMeleeWeapon(game.weapon) && game.weapon.comboIndex > 0 && game.weapon.comboTimer <= game.weapon.comboResetTime)
+    if (IsMeleeWeapon(game.weapon) && game.weapon.chargeRatio > 0.04f)
+    {
+        // Charged Heavy Cinder Cleave gauge directly under crosshair!
+        const int cw = 64;
+        const int ch = 6;
+        const int cx = midX - cw / 2;
+        const int cy = midY + 18;
+        bool ready = (game.weapon.chargeRatio >= 0.72f);
+        DrawRectangle(cx - 1, cy - 1, cw + 2, ch + 2, Fade(BLACK, 0.75f));
+        DrawRectangle(cx, cy, static_cast<int>(cw * game.weapon.chargeRatio), ch,
+                      ready ? GOLD : Color{235, 118, 42, 255});
+        DrawRectangleLines(cx - 1, cy - 1, cw + 2, ch + 2, ready ? GOLD : Fade(ORANGE, 0.75f));
+        if (ready)
+            DrawCenteredText("CINDER CLEAVE!", cy + 10, 13, GOLD);
+    }
+    else if (IsMeleeWeapon(game.weapon) && game.weapon.comboIndex > 0 && game.weapon.comboTimer <= game.weapon.comboResetTime)
     {
         for (int i = 0; i < 3; ++i)
         {
@@ -505,13 +786,14 @@ void DrawHUD(const Game &game)
         }
     }
 
-    // Status toast notification (top-center)
+    // Status toast notification (top-center, cleanly beneath Open-World Compass)
     if (game.statusToastTimer > 0.0f && !game.statusToast.empty())
     {
         float alpha = Clamp(game.statusToastTimer / 0.4f, 0.0f, 1.0f);
         int tw = MeasureText(game.statusToast.c_str(), 18);
-        DrawRectangle((screenW - tw) / 2 - 12, 16, tw + 24, 30, Fade(BLACK, 0.65f * alpha));
-        DrawCenteredText(game.statusToast.c_str(), 22, 18, Fade(GOLD, alpha));
+        int toastY = world.isOpenWorld ? 56 : 16;
+        DrawRectangle((screenW - tw) / 2 - 12, toastY, tw + 24, 30, Fade(BLACK, 0.72f * alpha));
+        DrawCenteredText(game.statusToast.c_str(), toastY + 6, 18, Fade(GOLD, alpha));
     }
 
     // Minimalist Sculpted Health & Mana bars (bottom-left)
@@ -546,14 +828,42 @@ void DrawHUD(const Game &game)
     DrawRectangleLines(dodgeX, dodgeY, dodgeW, dodgeH, dodgeReady ? Fade(SKYBLUE, 0.72f) : Fade(DARKGRAY, 0.55f));
     UiText("[Q] STEP", dodgeX + 10, dodgeY + 5, 13, dodgeReady ? RAYWHITE : GRAY);
 
-    // Clean 1-line survival pouch readout (Gold, Flasks, Fuel, Key)
-    UiText(TextFormat("Gold: %d   |   [H] %d   [J] %d   Fuel: %d   Key: %d",
+    // Compact Ember Nova alt-fire badge when wielding Sacred Ember Staff!
+    if (game.weapon.activeType == WeaponType::EmberStaff)
+    {
+        const int nx = dodgeX + dodgeW + 8;
+        const int nw = 96;
+        bool novaReady = (game.emberNovaCooldown <= 0.0f && player.mana >= 28.0f);
+        float novaRatio = 1.0f - Clamp(game.emberNovaCooldown / 1.40f, 0.0f, 1.0f);
+        DrawRectangle(nx, dodgeY, nw, dodgeH, Fade(Color{16, 12, 16, 255}, 0.72f));
+        DrawRectangle(nx + 2, dodgeY + 2, static_cast<int>((nw - 4) * novaRatio), dodgeH - 4,
+                      novaReady ? Fade(ORANGE, 0.52f) : Fade(GRAY, 0.28f));
+        DrawRectangleLines(nx, dodgeY, nw, dodgeH, novaReady ? GOLD : Fade(DARKGRAY, 0.55f));
+        UiText("[RMB] NOVA", nx + 9, dodgeY + 5, 13, novaReady ? GOLD : GRAY);
+    }
+
+    // Active Equipped Relics compact strip above survival pouch
+    if (player.equippedRelics[0] >= 0 || player.equippedRelics[1] >= 0)
+    {
+        std::string rTxt = "Relics: ";
+        if (player.equippedRelics[0] >= 0)
+            rTxt += GetRelicName(player.equippedRelics[0]);
+        if (player.equippedRelics[1] >= 0)
+        {
+            if (player.equippedRelics[0] >= 0)
+                rTxt += "  ·  ";
+            rTxt += GetRelicName(player.equippedRelics[1]);
+        }
+        UiText(rTxt.c_str(), barX, hpBarY - 40, 12, Color{240, 198, 92, 255});
+    }
+
+    // Clean 1-line survival pouch readout (Gold, Flasks, Key, Map/Codex hints)
+    UiText(TextFormat("Gold: %d  |  [H] %d  [J] %d  Key: %d  |  [M] Map  [Tab] Relics",
                       GetItemCount(player, ItemType::Gold),
                       GetItemCount(player, ItemType::HealthPotion),
                       GetItemCount(player, ItemType::ManaPotion),
-                      GetItemCount(player, ItemType::Fuel),
                       GetItemCount(player, ItemType::Key)),
-           barX, hpBarY - 22, 14, Color{225, 208, 172, 255});
+           barX, hpBarY - 22, 13, Color{225, 208, 172, 255});
 
     // Weapon hotbar (bottom-center)
     DrawWeaponHotbar(game, screenW, screenH);
@@ -568,7 +878,7 @@ void DrawHUD(const Game &game)
         DrawCenteredText("[E] Claim the Sacred Ember Staff", midY + 42, 21, ORANGE);
         break;
     case InteractHint::KeeperTalk:
-        DrawCenteredText("[E] Speak with Marrow, the Last Ash-Keeper", midY + 42, 19, Color{150, 230, 255, 255});
+        DrawCenteredText("[E] Speak with Quartermaster Marrow", midY + 42, 19, Color{150, 230, 255, 255});
         break;
     case InteractHint::ChestCanOpen:
         DrawCenteredText("[E] Open Treasure Chest", midY + 42, 20, GOLD);
@@ -576,20 +886,14 @@ void DrawHUD(const Game &game)
     case InteractHint::LoreTabletRead:
         DrawCenteredText("[E] Read Ancient Inscription", midY + 42, 19, Color{155, 225, 255, 255});
         break;
-    case InteractHint::BrazierCanLight:
-        DrawCenteredText("[E] Kindle Brazier (1 Fuel)", midY + 42, 19, ORANGE);
-        break;
-    case InteractHint::BrazierNeedFuel:
-        DrawCenteredText("Unlit Brazier - Requires Fuel", midY + 42, 18, LIGHTGRAY);
-        break;
-    case InteractHint::BrazierRainBlocked:
-        DrawCenteredText("Rain Drowns the Flame!", midY + 42, 19, SKYBLUE);
+    case InteractHint::DoorCanOpenFree:
+        DrawCenteredText("[E] Open Dungeon Door", midY + 42, 20, Color{245, 222, 175, 255});
         break;
     case InteractHint::DoorCanOpen:
-        DrawCenteredText("[E] Unlock Iron Gate (1 Key)", midY + 42, 19, YELLOW);
+        DrawCenteredText("[E] Unlock Iron Door (1 Key)", midY + 42, 20, YELLOW);
         break;
     case InteractHint::DoorNeedKey:
-        DrawCenteredText("Locked Iron Gate - Requires Brass Key", midY + 42, 18, ORANGE);
+        DrawCenteredText("Locked Iron Door - Requires Brass Key", midY + 42, 19, ORANGE);
         break;
     case InteractHint::Portal:
         DrawCenteredText("[E] Step Through the Rift", midY + 42, 20, SKYBLUE);
@@ -612,10 +916,9 @@ void DrawHUD(const Game &game)
                22, 20, 14, GOLD);
     }
 
-    // Cinematic Zone Arrival Banner (upper-center fade-in / fade-out)
+    // Cinematic Zone / Open-World Region Arrival Banner (upper-center fade-in / fade-out)
     if (game.zoneBannerTimer > 0.0f)
     {
-        const ZoneStoryInfo &info = GetZoneStoryInfo(game.currentZone);
         float alpha = 1.0f;
         if (game.zoneBannerTimer > 3.2f)
             alpha = Clamp((3.8f - game.zoneBannerTimer) / 0.6f, 0.0f, 1.0f);
@@ -624,8 +927,29 @@ void DrawHUD(const Game &game)
 
         int by = screenH / 5;
         DrawRectangle(0, by - 14, screenW, 74, Fade(BLACK, 0.52f * alpha));
-        DrawCenteredText(TextFormat("%s  %s", info.romanNumeral, info.title), by - 4, 30, Fade(GOLD, alpha));
-        DrawCenteredText(info.subtitle, by + 32, 16, Fade(LIGHTGRAY, alpha));
+        if (world.isOpenWorld)
+        {
+            const char *title = game.currentRegionName.c_str();
+            const char *sub = "Isle of Oakhaven — Break the 3 Tide Anchors, then ascend North";
+            if (game.currentRegionName == "Sunken Crypt Ruins")
+                sub = "Eastern Vaults — Claim the Ember Staff & Shatter Tide Anchor I";
+            else if (game.currentRegionName == "Mire Woods")
+                sub = "Western Timberlands — Watchtower Ruins & Tide Anchor II";
+            else if (game.currentRegionName == "Abandoned Quarry")
+                sub = "Southern Excavation — Mine Scaffolding & Tide Anchor III";
+            else if (game.currentRegionName == "Old Lighthouse")
+                sub = "Northern Headland — Domain of Ser Aldric, Warden of the Tide";
+            else if (game.currentRegionName == "Oakhaven Sanctuary")
+                sub = "Central Haven — Rest [B] & Forge [C] by the Last Ember";
+            DrawCenteredText(title, by - 4, 30, Fade(GOLD, alpha));
+            DrawCenteredText(sub, by + 32, 16, Fade(LIGHTGRAY, alpha));
+        }
+        else
+        {
+            const ZoneStoryInfo &info = GetZoneStoryInfo(game.currentZone);
+            DrawCenteredText(TextFormat("%s  %s", info.romanNumeral, info.title), by - 4, 30, Fade(GOLD, alpha));
+            DrawCenteredText(info.subtitle, by + 32, 16, Fade(LIGHTGRAY, alpha));
+        }
     }
 
     // Narrative / Boss Dialogue Subtitle Bar (bottom-center above weapon hotbar)
@@ -649,9 +973,10 @@ void DrawHUD(const Game &game)
                                   ? ORANGE
                                   : Color{235, 220, 175, 255});
 
+    const char *regionLabel = world.isOpenWorld ? game.currentRegionName.c_str() : world.theme.name;
     const char *realmText = (game.ngPlusLevel > 0)
-                                ? TextFormat("%s (NG+%d)  ·  %02d:%02d", world.theme.name, game.ngPlusLevel, hours, minutes)
-                                : TextFormat("%s  ·  %02d:%02d", world.theme.name, hours, minutes);
+                                ? TextFormat("%s (NG+%d)  ·  %02d:%02d", regionLabel, game.ngPlusLevel, hours, minutes)
+                                : TextFormat("%s  ·  %02d:%02d", regionLabel, hours, minutes);
     int rw = UiMeasure(realmText, 16);
     int pillW = std::max(210, rw + 28);
     int pillX = screenW - pillW - 14;
@@ -659,9 +984,28 @@ void DrawHUD(const Game &game)
     DrawRectangleLines(pillX, 12, pillW, 46, Fade(GOLD, 0.36f));
     UiText(realmText, pillX + (pillW - rw) / 2, 17, 16, phaseColor);
 
-    const char *subHint = "[Tab] Codex   ·   [ESC] Menu";
+    const char *subHint = game.lighting.isNight
+                              ? "NIGHTTIDE (+50% Gold · Phantom Chest)"
+                              : "[Tab] Codex   ·   [ESC] Menu";
     int sw = UiMeasure(subHint, 12);
-    UiText(subHint, pillX + (pillW - sw) / 2, 38, 12, Color{165, 175, 192, 255});
+    UiText(subHint, pillX + (pillW - sw) / 2, 38, 12,
+           game.lighting.isNight ? Color{210, 165, 255, 255} : Color{165, 175, 192, 255});
+
+    if (!world.isOpenWorld)
+    {
+        int remGlobal = CountRemainingGlobalTideAnchors(game);
+        const char *anchorTag = (remGlobal > 0)
+                                    ? TextFormat("Tide Anchors: %d/3  (Boss Ward -%d%%)", remGlobal, remGlobal * 20)
+                                    : "All Tide Anchors Broken — Boss Ward Shattered";
+        int aw = UiMeasure(anchorTag, 13);
+        int aPillW = std::max(pillW, aw + 22);
+        int aPillX = screenW - aPillW - 14;
+        DrawRectangle(aPillX, 62, aPillW, 24, Fade(Color{14, 12, 22, 255}, 0.68f));
+        DrawRectangleLines(aPillX, 62, aPillW, 24,
+                           (remGlobal > 0) ? Fade(Color{185, 105, 255, 255}, 0.50f) : Fade(GOLD, 0.55f));
+        UiText(anchorTag, aPillX + (aPillW - aw) / 2, 67, 13,
+               (remGlobal > 0) ? Color{215, 165, 255, 255} : GOLD);
+    }
 
     // Always-on Fog-of-War Minimap (bottom-right)
     const int mapSize = 192;
@@ -672,11 +1016,11 @@ void DrawHUD(const Game &game)
     if (game.playerInFirelight)
     {
         const char *wardText = game.lighting.isNight
-                                   ? "FIRELIGHT (+25% Night DMG)  [C] Craft"
-                                   : "WARM FIRELIGHT  [C] Craft";
+                                   ? "FIRELIGHT (+25% Night DMG)  [B] Rest  [C] Craft"
+                                   : "SANCTUARY FLAME  [B] Rest  [C] Craft";
         int w = MeasureText(wardText, 15);
         int wardY = mapY - 32;
-        DrawRectangle(screenW - w - 26, wardY, w + 16, 26, Fade(BLACK, 0.65f));
+        DrawRectangle(screenW - w - 26, wardY, w + 16, 26, Fade(BLACK, 0.68f));
         DrawText(wardText, screenW - w - 18, wardY + 5, 15, GOLD);
     }
 }
@@ -695,8 +1039,8 @@ void DrawCraftingOverlay(const Game &game)
     DrawRectangle(bx, by, boxW, boxH, Color{16, 17, 24, 248});
     DrawRectangleLines(bx, by, boxW, boxH, GOLD);
 
-    DrawCenteredText("SHRINE OF EMBER", by + 16, 28, GOLD);
-    DrawCenteredText(TextFormat("Carried Gold: %d   |   Max HP: %.0f   |   Ward: -%d%% DMG",
+    DrawCenteredText("CORSAIR'S FORGE", by + 16, 28, GOLD);
+    DrawCenteredText(TextFormat("Plundered Gold: %d   |   Max HP: %.0f   |   Ward: -%d%% DMG",
                                 GetItemCount(game.player, ItemType::Gold),
                                 game.player.maxHealth,
                                 game.player.armorUpgradeLevel * 10),
@@ -732,7 +1076,7 @@ void DrawCraftingOverlay(const Game &game)
         DrawText(costLabel, bx + boxW - cw - 34, ry + 11, 16, costCol);
     }
 
-    DrawCenteredText("Press [1-7] to Offer Gold  |  [C] or [RMB] to Step Back", by + boxH - 28, 16, LIGHTGRAY);
+    DrawCenteredText("Press [1-6] to Offer Gold  |  [C] or [RMB] to Step Back", by + boxH - 28, 16, LIGHTGRAY);
 }
 
 void DrawLoreOverlay(const Game &game)
@@ -769,7 +1113,7 @@ void DrawIntroOverlay()
 
     int topY = screenH / 2 - 170;
     DrawCenteredText("NIGHTTIDE", topY, 48, GOLD);
-    DrawCenteredText("CHRONICLE OF THE DROWNED COAST", topY + 54, 16, Color{150, 195, 235, 255});
+    DrawCenteredText("CROWN OF THE DROWNED ARMADA", topY + 54, 16, Color{150, 195, 235, 255});
     DrawLine(screenW / 2 - 220, topY + 84, screenW / 2 + 220, topY + 84, Fade(GOLD, 0.45f));
 
     int py = topY + 108;
@@ -779,46 +1123,207 @@ void DrawIntroOverlay()
         py += 82;
     }
 
-    DrawCenteredText("PRESS [SPACE] OR CLICK TO CARRY THE EMBER", screenH - 72, 20, GOLD);
+    DrawCenteredText("PRESS [SPACE] OR CLICK TO DRAW YOUR BLADE", screenH - 72, 20, GOLD);
 }
 
 void DrawPauseOverlay(const Game &game)
 {
-    int screenW = GetScreenWidth();
-    int screenH = GetScreenHeight();
-    DrawRectangle(0, 0, screenW, screenH, Fade(BLACK, 0.76f));
+    const int screenW = GetScreenWidth();
+    const int screenH = GetScreenHeight();
+    const TitleMenuLayout L = ComputePauseMenuLayout();
+    const Vector2 mouse = GetMousePosition();
 
-    const int boxW = 500;
-    const int boxH = 432;
-    const int bx = (screenW - boxW) / 2;
-    const int by = (screenH - boxH) / 2;
+    // Match Main Menu directional dark vignette scrim over the paused 3D dungeon
+    DrawRectangle(0, 0, screenW, screenH, Fade(Color{4, 5, 10, 255}, 0.52f));
+    DrawRectangleGradientH(0, 0, static_cast<int>(screenW * 0.58f), screenH,
+                           Fade(Color{6, 7, 12, 255}, 0.90f), Fade(Color{6, 7, 12, 255}, 0.16f));
+    DrawRectangleGradientV(0, 0, screenW, 120, Fade(BLACK, 0.72f), Fade(BLACK, 0.0f));
+    DrawRectangleGradientV(0, screenH - 100, screenW, 102, Fade(BLACK, 0.0f), Fade(BLACK, 0.80f));
 
-    DrawRectangle(bx, by, boxW, boxH, Color{14, 16, 24, 248});
-    DrawRectangleLines(bx, by, boxW, boxH, GOLD);
-    DrawRectangleLines(bx + 4, by + 4, boxW - 8, boxH - 8, Fade(GOLD, 0.35f));
+    // Left Gothic Pause Emblem (matching Main Menu NIGHTTIDE header!)
+    const int titleX = 62;
+    const int titleY = std::max(54, static_cast<int>(screenH * 0.10f));
+    UiText("PAUSED", titleX + 3, titleY + 3, 62, Fade(Color{135, 24, 32, 255}, 0.70f));
+    UiText("PAUSED", titleX, titleY, 62, GOLD);
+    DrawRectangle(titleX, titleY + 66, 330, 2, Fade(GOLD, 0.65f));
+    DrawPoly({static_cast<float>(titleX) + 165.0f, static_cast<float>(titleY + 67)}, 4, 5.5f, 0.0f, GOLD);
 
-    DrawCenteredText("PILGRIMAGE PAUSED", by + 20, 30, GOLD);
-    DrawLine(bx + 36, by + 60, bx + boxW - 36, by + 60, Fade(GOLD, 0.40f));
+    int zIdx = std::max(0, std::min(3, game.currentZone));
+    const MenuRealmInfo &curRealm = MENU_REALMS[static_cast<size_t>(zIdx)];
+    UiText(TextFormat("ACT %s  ·  %s", curRealm.roman, curRealm.name), titleX + 2, titleY + 78, 15,
+           Color{215, 194, 158, 255});
 
-    int sensPct = static_cast<int>(roundf((game.mouseSensitivity / 0.0025f) * 100.0f));
-    int volPct = static_cast<int>(roundf(game.audio.masterVolume * 100.0f));
+    // Left vertical slide-right Gothic buttons (exact Main Menu button style!)
+    for (int i = 0; i < L.btnCount; ++i)
+    {
+        Rectangle r = L.buttons[i];
+        bool hovered = CheckCollisionPointRec(mouse, r);
+        bool selected = (i == game.menuSelectedIdx) || hovered;
+        if (selected)
+            r.x += 10.0f;
 
-    int rowY = by + 78;
-    DrawText("[ESC / 1]  Resume Pilgrimage", bx + 42, rowY, 19, GREEN);
-    rowY += 40;
-    DrawText(TextFormat("[2 / 3]    Mouse Sensitivity:  %d%%", sensPct), bx + 42, rowY, 18, WHITE);
-    rowY += 36;
-    DrawText(TextFormat("[4 / 5]    Master Audio Volume:  %d%%", volPct), bx + 42, rowY, 18, WHITE);
-    rowY += 36;
-    DrawText(TextFormat("[9 / V]    Visual: %s", GetVisualModeName(game.visualMode)), bx + 42, rowY, 17, Color{155, 225, 255, 255});
-    rowY += 42;
-    DrawText("[6]        Save Game Now", bx + 42, rowY, 18, GOLD);
-    rowY += 36;
-    DrawText("[7]        Return to Title Screen", bx + 42, rowY, 18, SKYBLUE);
-    rowY += 36;
-    DrawText("[8]        Quit NIGHTTIDE", bx + 42, rowY, 18, Color{235, 105, 95, 255});
+        Color bg = selected ? Fade(Color{42, 28, 20, 255}, 0.92f) : Fade(Color{12, 14, 20, 255}, 0.80f);
+        Color border = selected ? GOLD : Fade(Color{118, 108, 92, 255}, 0.55f);
+        DrawRectangleRec(r, bg);
+        DrawRectangleLinesEx(r, selected ? 1.8f : 1.0f, border);
+        if (selected)
+        {
+            DrawRectangle(static_cast<int>(r.x), static_cast<int>(r.y), 5, static_cast<int>(r.height),
+                          Color{215, 58, 42, 255});
+            DrawPoly({r.x + r.width - 16.0f, r.y + r.height * 0.5f}, 4, 4.5f, 0.0f, GOLD);
+        }
 
-    DrawCenteredText("Press [F8] in-game anytime to switch Bloom / PS1 Retro style!", by + boxH - 34, 13, GRAY);
+        const char *label = "";
+        int act = L.actionIds[i];
+        if (act == 0)
+            label = "RESUME VOYAGE";
+        else if (act == 1)
+            label = "SAVE VOYAGE";
+        else if (act == 2)
+            label = (game.menuPanel == 1) ? "OPTIONS  [OPEN]" : "OPTIONS";
+        else if (act == 3)
+            label = (game.menuPanel == 2) ? "CONTROLS  [OPEN]" : "CONTROLS";
+        else if (act == 4)
+            label = "MAIN MENU";
+        else
+            label = "QUIT";
+
+        Color txtCol = selected ? GOLD : Color{218, 212, 200, 255};
+        if (act == 5 && selected)
+            txtCol = Color{245, 115, 105, 255};
+        UiText(label, static_cast<int>(r.x) + 18, static_cast<int>(r.y + (r.height - 19) * 0.5f), 19, txtCol);
+    }
+
+    // Right Contextual Panel (Voyage Status / Options Sliders / Controls Guide — identical to Main Menu!)
+    Rectangle p = L.rightPanel;
+    DrawGothicFrame(p, Fade(Color{11, 13, 19, 255}, 0.90f), Fade(GOLD, 0.62f));
+    int px = static_cast<int>(p.x);
+    int py = static_cast<int>(p.y);
+    int pw = static_cast<int>(p.width);
+
+    if (game.menuPanel == 1)
+    {
+        const char *hdr = "CAPTAIN'S OPTIONS";
+        UiText(hdr, px + (pw - UiMeasure(hdr, 24)) / 2, py + 22, 24, GOLD);
+        DrawLine(px + 30, py + 58, px + pw - 30, py + 58, Fade(GOLD, 0.40f));
+
+        auto drawSlider = [&](Rectangle track, const char *name, const char *valText, float t, bool active)
+        {
+            UiText(name, static_cast<int>(track.x), static_cast<int>(track.y) - 26, 16, RAYWHITE);
+            int vw = UiMeasure(valText, 16);
+            UiText(valText, static_cast<int>(track.x + track.width) - vw, static_cast<int>(track.y) - 26, 16, GOLD);
+
+            DrawRectangleRec(track, Color{24, 26, 36, 255});
+            DrawRectangle(static_cast<int>(track.x), static_cast<int>(track.y),
+                          static_cast<int>(track.width * Clamp(t, 0.0f, 1.0f)), static_cast<int>(track.height),
+                          active ? Color{215, 155, 55, 255} : Color{168, 42, 48, 255});
+            DrawRectangleLinesEx(track, 1.2f, active ? GOLD : Fade(GOLD, 0.55f));
+
+            float knobX = track.x + track.width * Clamp(t, 0.0f, 1.0f);
+            float knobY = track.y + track.height * 0.5f;
+            DrawPoly({knobX, knobY}, 4, 9.0f, 0.0f, active ? WHITE : GOLD);
+        };
+
+        float sensT = Clamp((game.mouseSensitivity - 0.0010f) / (0.0060f - 0.0010f), 0.0f, 1.0f);
+        int sensPct = static_cast<int>(roundf((game.mouseSensitivity / 0.0025f) * 100.0f));
+        drawSlider(L.sensSlider, "Mouse Sensitivity", TextFormat("%d%%", sensPct), sensT, game.menuDraggingSlider == 1);
+
+        float volT = Clamp(game.audio.masterVolume, 0.0f, 1.0f);
+        int volPct = static_cast<int>(roundf(volT * 100.0f));
+        drawSlider(L.volSlider, "Master Audio Volume", TextFormat("%d%%", volPct), volT, game.menuDraggingSlider == 2);
+
+        auto drawOptBtn = [&](Rectangle br, const char *txt)
+        {
+            bool hov = CheckCollisionPointRec(mouse, br);
+            DrawRectangleRec(br, hov ? Color{44, 34, 26, 245} : Color{22, 24, 34, 235});
+            DrawRectangleLinesEx(br, 1.2f, hov ? GOLD : Fade(GOLD, 0.45f));
+            int tw = UiMeasure(txt, 16);
+            UiText(txt, static_cast<int>(br.x + (br.width - tw) * 0.5f), static_cast<int>(br.y) + 13, 16,
+                   hov ? GOLD : RAYWHITE);
+        };
+
+        drawOptBtn(L.visModeBtn, TextFormat("Visual Style:  %s", GetVisualModeName(game.visualMode)));
+        drawOptBtn(L.fullscreenBtn, IsWindowFullscreen() ? "Display:  Fullscreen  [Click to Toggle]"
+                                                         : "Display:  Windowed  [Click to Toggle]");
+
+        const char *foot = "Drag sliders with Mouse or click buttons";
+        UiText(foot, px + (pw - UiMeasure(foot, 13)) / 2, py + static_cast<int>(p.height) - 34, 13, GRAY);
+    }
+    else if (game.menuPanel == 2)
+    {
+        const char *hdr = "COMBAT & CONTROLS";
+        UiText(hdr, px + (pw - UiMeasure(hdr, 24)) / 2, py + 22, 24, GOLD);
+        DrawLine(px + 30, py + 58, px + pw - 30, py + 58, Fade(GOLD, 0.40f));
+
+        struct CtrlRow
+        {
+            const char *key;
+            const char *desc;
+        };
+        static constexpr CtrlRow ROWS[11] = {
+            {"W / A / S / D", "Move & Push Puzzle Crates"},
+            {"SHIFT / SPACE", "Sprint  /  Jump"},
+            {"Q  or  L-ALT", "Quickstep Dodge (evade Crimson strikes!)"},
+            {"LMB  /  HOLD LMB", "3-Hit Combo / Charged Cleave"},
+            {"RMB (Sword / Staff)", "Parry & Reflect Orbs / Nova"},
+            {"E", "Open Doors / Chests / Inspect / Portal"},
+            {"1  /  2", "Corsair's Longsword  /  Ember Staff"},
+            {"H  /  J", "Crimson Rum (+38 HP) / Mana Vial (+55)"},
+            {"B  /  C (Candlelight)", "Rest Checkpoint  /  Corsair's Forge"},
+            {"M", "Open Full Cartographer's Dungeon Map"},
+            {"TAB  /  ESC", "Corsair's Ledger & Relics  /  Pause"}};
+
+        int ry = py + 76;
+        for (const auto &row : ROWS)
+        {
+            UiText(row.key, px + 28, ry, 15, GOLD);
+            UiText(row.desc, px + 178, ry, 14, Color{220, 218, 210, 255});
+            ry += 31;
+        }
+    }
+    else
+    {
+        // Default Right Panel: Current Realm Blueprint & Voyage Status
+        UiText(curRealm.tier, px + (pw - UiMeasure(curRealm.tier, 13)) / 2, py + 20, 13, Color{165, 205, 235, 255});
+        const char *rTitle = TextFormat("%s.  %s", curRealm.roman, curRealm.name);
+        UiText(rTitle, px + (pw - UiMeasure(rTitle, 23)) / 2, py + 40, 23, GOLD);
+        DrawLine(px + 34, py + 72, px + pw - 34, py + 72, Fade(GOLD, 0.40f));
+
+        int mapBox = 176;
+        int mx = px + (pw - mapBox) / 2;
+        int my = py + 86;
+        DrawRectangle(mx - 4, my - 4, mapBox + 8, mapBox + 8, Color{6, 8, 12, 255});
+        DrawRectangleLines(mx - 4, my - 4, mapBox + 8, mapBox + 8, Fade(GOLD, 0.65f));
+        Texture2D previewTex = g_realmPreviews[static_cast<size_t>(zIdx)];
+        if (previewTex.id != 0)
+        {
+            Rectangle src = {0.0f, 0.0f, static_cast<float>(previewTex.width), static_cast<float>(previewTex.height)};
+            Rectangle dst = {static_cast<float>(mx), static_cast<float>(my), static_cast<float>(mapBox), static_cast<float>(mapBox)};
+            DrawTexturePro(previewTex, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
+        }
+
+        int sy = my + mapBox + 20;
+        const char *statLine1 = TextFormat("HP: %.0f / %.0f     |     MP: %.0f / %.0f",
+                                           game.player.health, game.player.maxHealth,
+                                           game.player.mana, game.player.maxMana);
+        UiText(statLine1, px + (pw - UiMeasure(statLine1, 16)) / 2, sy, 16, RAYWHITE);
+        sy += 28;
+        auto goldIt = game.player.inventory.find(ItemType::Gold);
+        int goldCount = (goldIt != game.player.inventory.end()) ? goldIt->second : 0;
+        const char *statLine2 = TextFormat("Gold: %d   |   Foes Slain: %d   |   Relics: %d / %d",
+                                           goldCount,
+                                           game.totalKills, CountOwnedRelics(game.player), RELIC_COUNT);
+        UiText(statLine2, px + (pw - UiMeasure(statLine2, 15)) / 2, sy, 15, GOLD);
+        sy += 34;
+        const char *obj = GetCurrentObjectiveText(game.currentZone, game.highestZoneReached, game.bossDefeated, game.ngPlusLevel);
+        DrawWrappedCenteredText(obj, px + pw / 2, sy, pw - 56, 14, Color{200, 210, 224, 255});
+    }
+
+    // Bottom status bar (matching Main Menu!)
+    if (game.statusToastTimer > 0.0f && !game.statusToast.empty())
+        DrawCenteredText(game.statusToast.c_str(), screenH - 72, 18, GOLD);
+    const char *verStr = "ESC to Resume   |   Mouse or [W/S] + [ENTER]";
+    UiText(verStr, 62, screenH - 34, 13, Color{155, 160, 174, 220});
 }
 
 void DrawNpcDialogueOverlay(const Game &game)
@@ -862,7 +1367,7 @@ void DrawCodexOverlay(const Game &game)
     DrawRectangle(bx, by, boxW, boxH, Color{13, 15, 22, 250});
     DrawRectangleLines(bx, by, boxW, boxH, GOLD);
 
-    DrawCenteredText("PILGRIM'S CODEX & JOURNEY LOG", by + 14, 24, GOLD);
+    DrawCenteredText("CORSAIR'S LEDGER & RELICS VAULT", by + 14, 24, GOLD);
 
     // Current Objective banner
     const char *obj = GetCurrentObjectiveText(game.currentZone, game.highestZoneReached,
@@ -899,11 +1404,11 @@ void DrawCodexOverlay(const Game &game)
         DrawText(label, listX + 8, ry + 7, 13, unlocked ? (selected ? GOLD : WHITE) : GRAY);
     }
 
-    // Right panel: Selected Lore detail + Pilgrim stats
+    // Right panel: Selected Lore detail (top) + Ancient Relics Equip Vault (bottom)
     const int detX = listX + listW + 18;
     const int detY = listY + 16;
     const int detW = boxW - (detX - bx) - 20;
-    const int detH = 266;
+    const int detH = 166;
     DrawRectangle(detX, detY, detW, detH, Color{18, 20, 28, 240});
     DrawRectangleLines(detX, detY, detW, detH, Color{120, 185, 235, 190});
 
@@ -911,75 +1416,423 @@ void DrawCodexOverlay(const Game &game)
     if (IsLoreDiscovered(game, selId))
     {
         const LoreEntry &entry = GetLoreEntry(selId);
-        DrawText(entry.title, detX + 18, detY + 16, 20, GOLD);
-        DrawText(GetZoneStoryInfo(entry.zoneIndex).title, detX + 18, detY + 42, 13, SKYBLUE);
-        DrawLine(detX + 18, detY + 62, detX + detW - 18, detY + 62, Fade(GOLD, 0.35f));
-        DrawWrappedCenteredText(entry.body, detX + detW / 2, detY + 76, detW - 38, 16, RAYWHITE);
-        DrawWrappedCenteredText(entry.footnote, detX + detW / 2, detY + detH - 66, detW - 44, 14,
-                                Color{225, 190, 130, 255});
+        DrawText(entry.title, detX + 14, detY + 10, 18, GOLD);
+        DrawText(GetZoneStoryInfo(entry.zoneIndex).title, detX + 14, detY + 32, 12, SKYBLUE);
+        DrawLine(detX + 14, detY + 48, detX + detW - 14, detY + 48, Fade(GOLD, 0.35f));
+        DrawWrappedCenteredText(entry.body, detX + detW / 2, detY + 56, detW - 32, 14, RAYWHITE);
     }
     else
     {
         const LoreEntry &entry = GetLoreEntry(selId);
-        DrawWrappedCenteredText("INSCRIPTION NOT YET UNCOVERED", detX + detW / 2, detY + 96, detW - 40, 18, GRAY);
+        DrawWrappedCenteredText("INSCRIPTION NOT YET UNCOVERED", detX + detW / 2, detY + 52, detW - 40, 16, GRAY);
         DrawWrappedCenteredText(
-            TextFormat("Explore %s to locate this glowing stone tablet and earn +15 Gold.",
+            TextFormat("Explore %s to locate this glowing stone tablet (+15 Gold).",
                        GetZoneStoryInfo(entry.zoneIndex).title),
-            detX + detW / 2, detY + 132, detW - 48, 15, LIGHTGRAY);
+            detX + detW / 2, detY + 84, detW - 44, 14, LIGHTGRAY);
     }
 
-    // Bottom-right Pilgrim stats card
-    const int statY = detY + detH + 12;
-    const int statH = 80;
-    DrawRectangle(detX, statY, detW, statH, Color{20, 22, 30, 240});
-    DrawRectangleLines(detX, statY, detW, statH, Fade(GOLD, 0.55f));
-    DrawText(TextFormat("Cycle: %s   |   Foes Slain: %d   |   Deaths: %d   |   Secrets: %d",
-                        game.ngPlusLevel > 0 ? TextFormat("NG+%d", game.ngPlusLevel) : "NG",
-                        game.totalKills, game.deathCount, game.secretsFound),
-             detX + 14, statY + 16, 15, WHITE);
-    DrawText(TextFormat("Blade +%d (%d%%)   Staff +%d (%d%%)   Vitality +%d   Iron Ward -%d%%",
-                        game.player.meleeUpgradeLevel,
-                        static_cast<int>(roundf(GetMeleeDamageMultiplier(game.player) * 100.0f)),
-                        game.player.staffUpgradeLevel,
-                        static_cast<int>(roundf(GetStaffDamageMultiplier(game.player) * 100.0f)),
-                        game.player.vitalityUpgradeLevel,
-                        game.player.armorUpgradeLevel * 10),
-             detX + 14, statY + 46, 14, GOLD);
+    // Ancient Relics Vault (press [1]..[5] to equip up to 2 Relics!)
+    const int relY = detY + detH + 10;
+    const int relH = 182;
+    DrawRectangle(detX, relY, detW, relH, Color{20, 18, 26, 245});
+    DrawRectangleLines(detX, relY, detW, relH, GOLD);
+    DrawText(TextFormat("ANCIENT RELICS (%d / %d)  —  Press [1]-[5] to Equip (Max 2)",
+                        CountOwnedRelics(game.player), RELIC_COUNT),
+             detX + 12, relY + 8, 13, GOLD);
+    for (int i = 0; i < RELIC_COUNT; ++i)
+    {
+        int ry = relY + 28 + i * 29;
+        bool owned = HasRelic(game.player, static_cast<RelicId>(i));
+        bool eq = IsRelicEquipped(game.player, static_cast<RelicId>(i));
+        Color rowBg = eq ? Color{56, 36, 16, 240} : Color{24, 24, 34, 210};
+        DrawRectangle(detX + 10, ry, detW - 20, 26, rowBg);
+        DrawRectangleLines(detX + 10, ry, detW - 20, 26, eq ? GOLD : (owned ? Color{130, 130, 150, 200} : Color{45, 45, 58, 180}));
+        const char *badge = eq ? "[EQUIPPED]" : (owned ? "[OWNED]" : "[LOCKED]");
+        Color badgeCol = eq ? GOLD : (owned ? SKYBLUE : DARKGRAY);
+        DrawText(TextFormat("[%d] %s", i + 1, owned ? GetRelicName(i) : "???"), detX + 16, ry + 6, 13,
+                 owned ? (eq ? GOLD : WHITE) : GRAY);
+        DrawText(badge, detX + 178, ry + 6, 11, badgeCol);
+        if (owned)
+            DrawText(GetRelicDescription(i), detX + 252, ry + 7, 10, Color{215, 210, 198, 255});
+    }
 
-    DrawCenteredText("[W/S] or [UP/DOWN] Browse Lore   |   [Tab] / [ESC] Close Codex", by + boxH - 26, 15, LIGHTGRAY);
+    DrawCenteredText(TextFormat("Foes Slain: %d  |  Blade +%d  Staff +%d  Armor -%d%%   ·   [1-5] Equip Relic   ·   [Tab/ESC] Close",
+                                game.totalKills, game.player.meleeUpgradeLevel, game.player.staffUpgradeLevel,
+                                game.player.armorUpgradeLevel * 10),
+                     by + boxH - 24, 13, LIGHTGRAY);
 }
 
-void DrawTitleOverlay()
+void DrawFullMapOverlay(const Game &game)
 {
-    int screenW = GetScreenWidth();
-    int screenH = GetScreenHeight();
-    DrawRectangle(0, 0, screenW, screenH, Fade(Color{8, 10, 16, 255}, 0.46f));
-    DrawRectangleGradientV(0, 0, screenW, screenH / 3, Fade(BLACK, 0.55f), Fade(BLACK, 0.0f));
-    DrawRectangleGradientV(0, (screenH * 2) / 3, screenW, screenH / 3 + 2, Fade(BLACK, 0.0f), Fade(BLACK, 0.72f));
+    const World &world = GetActiveZone(game).world;
+    const NavGrid &g = world.navGrid;
+    const int sw = GetScreenWidth();
+    const int sh = GetScreenHeight();
 
-    int centerY = screenH / 2;
-    DrawCenteredText("NIGHTTIDE", centerY - 118, 64, GOLD);
-    DrawCenteredText("DARK FANTASY PILGRIMAGE", centerY - 52, 18, Color{205, 195, 175, 255});
-    DrawCenteredText("WASD: Move  |  Q: Quickstep Dodge  |  Space: Jump  |  E: Interact  |  H/J: Flasks", centerY - 8, 17, SKYBLUE);
-    DrawCenteredText("1: Ashen Longsword  |  2: Ember Staff (Discover)  |  LMB: Attack  |  RMB: Parry", centerY + 18, 17, GOLD);
-    DrawCenteredText("[C] Shrine of Ember (in Firelight)  |  [Tab] Codex  |  [ESC] Pause & Settings", centerY + 44, 16, ORANGE);
-    if (HasSaveFile())
+    DrawRectangle(0, 0, sw, sh, Fade(Color{6, 7, 12, 255}, 0.88f));
+
+    const int boxW = std::min(880, sw - 64);
+    const int boxH = std::min(620, sh - 54);
+    const int bx = (sw - boxW) / 2;
+    const int by = (sh - boxH) / 2;
+    DrawGothicFrame({static_cast<float>(bx), static_cast<float>(by),
+                     static_cast<float>(boxW), static_cast<float>(boxH)},
+                    Color{12, 13, 20, 248}, Fade(GOLD, 0.72f));
+
+    DrawCenteredText(TextFormat("CARTOGRAPHER'S MAP  —  %s", world.theme.name), by + 16, 22, GOLD);
+    DrawLine(bx + 30, by + 48, bx + boxW - 30, by + 48, Fade(GOLD, 0.35f));
+
+    const int mapAreaX = bx + 28;
+    const int mapAreaY = by + 58;
+    const int mapAreaW = boxW - 56;
+    const int mapAreaH = boxH - 122;
+
+    if (g.width > 0 && g.height > 0 && world.wallGrid.size() == static_cast<size_t>(g.width * g.height))
     {
-        DrawCenteredText("PRESS ENTER OR CLICK TO CONTINUE SAVED RUN", centerY + 88, 22, GREEN);
-        DrawCenteredText("PRESS [N] TO START A NEW GAME", centerY + 118, 18, WHITE);
+        float cell = fminf(static_cast<float>(mapAreaW) / static_cast<float>(g.width),
+                           static_cast<float>(mapAreaH) / static_cast<float>(g.height));
+        cell = Clamp(cell, 4.0f, 22.0f);
+        const int drawW = static_cast<int>(cell * g.width);
+        const int drawH = static_cast<int>(cell * g.height);
+        const int ox = mapAreaX + (mapAreaW - drawW) / 2;
+        const int oy = mapAreaY + (mapAreaH - drawH) / 2;
+
+        DrawRectangle(ox - 4, oy - 4, drawW + 8, drawH + 8, Color{6, 7, 11, 255});
+        DrawRectangleLines(ox - 4, oy - 4, drawW + 8, drawH + 8, Fade(GOLD, 0.45f));
+
+        // 1. Explored dungeon rooms & masonry walls
+        for (int y = 0; y < g.height; ++y)
+        {
+            for (int x = 0; x < g.width; ++x)
+            {
+                if (!IsTileExplored(world, x, y))
+                    continue;
+                bool isWall = (world.wallGrid[static_cast<size_t>(y * g.width + x)] != 0);
+                Color col = isWall ? Color{78, 82, 96, 255} : Color{28, 30, 42, 255};
+                DrawRectangle(ox + static_cast<int>(x * cell), oy + static_cast<int>(y * cell),
+                              static_cast<int>(ceilf(cell)), static_cast<int>(ceilf(cell)), col);
+            }
+        }
+
+        // 2. Molten Lava tiles (glowing crimson-orange on explored tiles)
+        for (const auto &fl : world.modFloors)
+        {
+            if (!fl.isLava)
+                continue;
+            int gx = 0, gy = 0;
+            WorldToGrid(g, fl.position, gx, gy);
+            if (IsTileExplored(world, gx, gy))
+            {
+                DrawRectangle(ox + static_cast<int>(gx * cell), oy + static_cast<int>(gy * cell),
+                              static_cast<int>(ceilf(cell)), static_cast<int>(ceilf(cell)),
+                              Color{215, 76, 26, 235});
+            }
+        }
+
+        auto worldToMap = [&](Vector3 p) -> Vector2
+        {
+            float fx = (p.x / fmaxf(g.blockSize, 0.01f)) + static_cast<float>(g.width) * 0.5f + 0.5f;
+            float fz = (p.z / fmaxf(g.blockSize, 0.01f)) + static_cast<float>(g.height) * 0.5f + 0.5f;
+            return {static_cast<float>(ox) + fx * cell, static_cast<float>(oy) + fz * cell};
+        };
+
+        // 3. Doors (Gold = Locked, Warm Brown = Unlocked closed)
+        for (const auto &d : world.doors)
+        {
+            int gx = 0, gy = 0;
+            WorldToGrid(g, d.position, gx, gy);
+            if (!IsTileExplored(world, gx, gy) || d.isOpen)
+                continue;
+            Vector2 mp = worldToMap(d.position);
+            DrawRectangle(static_cast<int>(mp.x - cell * 0.4f), static_cast<int>(mp.y - cell * 0.4f),
+                          std::max(5, static_cast<int>(cell * 0.8f)), std::max(5, static_cast<int>(cell * 0.8f)),
+                          d.isLocked ? GOLD : Color{165, 110, 62, 255});
+        }
+
+        // 4. Unopened Chests
+        for (const auto &c : world.chests)
+        {
+            if (c.isOpen || (c.isNightOnly && !game.lighting.isNight))
+                continue;
+            int gx = 0, gy = 0;
+            WorldToGrid(g, c.position, gx, gy);
+            if (!IsTileExplored(world, gx, gy))
+                continue;
+            Vector2 mp = worldToMap(c.position);
+            DrawRectangle(static_cast<int>(mp.x - 4), static_cast<int>(mp.y - 4), 8, 8,
+                          c.isSecret ? Color{150, 235, 255, 255} : GOLD);
+        }
+
+        // 5. Tide Anchors (always visible as pulsing purple crystal diamond!)
+        for (const auto &ta : world.tideAnchors)
+        {
+            if (ta.destroyed)
+                continue;
+            Vector2 mp = worldToMap(ta.position);
+            DrawPoly(mp, 4, 7.5f, 0.0f, Color{210, 95, 255, 255});
+            DrawPolyLines(mp, 4, 9.0f, 0.0f, WHITE);
+        }
+
+        // 6. Portals (Cyan = Next Realm, Violet = Return)
+        for (const auto &pr : world.portals)
+        {
+            int gx = 0, gy = 0;
+            WorldToGrid(g, pr.position, gx, gy);
+            if (!IsTileExplored(world, gx, gy))
+                continue;
+            Vector2 mp = worldToMap(pr.position);
+            DrawCircleV(mp, 6.5f, pr.isReturn ? Color{165, 90, 255, 255} : SKYBLUE);
+            DrawCircleLines(static_cast<int>(mp.x), static_cast<int>(mp.y), 8.0f, WHITE);
+        }
+
+        // 7. Dropped Gold Bloodstain
+        if (game.droppedGold.active && game.droppedGold.zoneIndex == game.currentZone)
+        {
+            Vector2 mp = worldToMap(game.droppedGold.position);
+            DrawPoly(mp, 4, 7.5f, 0.0f, GOLD);
+            DrawPolyLines(mp, 4, 9.5f, 0.0f, RED);
+        }
+
+        // 9. Living Boss / Mini-Boss markers (pulsing crimson skull rings!)
+        for (const auto &e : world.enemies)
+        {
+            if (e.state == EnemyState::Dead || (!e.isMiniBoss && e.type != EnemyType::Boss))
+                continue;
+            Vector2 mp = worldToMap(e.position);
+            DrawCircleV(mp, 6.5f, Color{235, 34, 48, 255});
+            DrawCircleLines(static_cast<int>(mp.x), static_cast<int>(mp.y), 9.0f, GOLD);
+        }
+
+        // 10. Player position + facing cone arrow
+        Vector2 pp = worldToMap(game.player.position);
+        Vector3 fwd = GetCameraForward(game.camera);
+        Vector2 tip = {pp.x + fwd.x * 13.0f, pp.y + fwd.z * 13.0f};
+        DrawLineEx(pp, tip, 2.5f, WHITE);
+        DrawCircleV(pp, 5.5f, Color{90, 225, 255, 255});
+        DrawCircleLines(static_cast<int>(pp.x), static_cast<int>(pp.y), 6.0f, WHITE);
+    }
+
+    // Legend Strip at bottom
+    const int legY = by + boxH - 52;
+    DrawLine(bx + 30, legY - 8, bx + boxW - 30, legY - 8, Fade(GOLD, 0.30f));
+    DrawCenteredText("Cyan: You  |  Gold Box: Locked Door / Chest  |  Purple: Tide Anchor  |  Red Ring: Boss/Guardian  |  Orange: Lava",
+                     legY, 13, Color{215, 210, 198, 255});
+    DrawCenteredText("Press [M] or [ESC] to Close Map", by + boxH - 26, 14, GOLD);
+}
+
+void DrawTitleOverlay(const Game &game)
+{
+    const int screenW = GetScreenWidth();
+    const int screenH = GetScreenHeight();
+    const bool hasSave = HasSaveFile();
+    const TitleMenuLayout L = ComputeTitleMenuLayout(hasSave);
+    const Vector2 mouse = GetMousePosition();
+
+    // Cinematic directional dark vignette scrim: rich dark backdrop on left, clear candlelit 3D crypt peeking through!
+    DrawRectangleGradientH(0, 0, static_cast<int>(screenW * 0.56f), screenH,
+                           Fade(Color{6, 7, 12, 255}, 0.86f), Fade(Color{6, 7, 12, 255}, 0.14f));
+    DrawRectangleGradientV(0, 0, screenW, 130, Fade(BLACK, 0.68f), Fade(BLACK, 0.0f));
+    DrawRectangleGradientV(0, screenH - 110, screenW, 112, Fade(BLACK, 0.0f), Fade(BLACK, 0.78f));
+
+    // Atmospheric drifting golden ember motes rising across the title screen!
+    for (int i = 0; i < 28; ++i)
+    {
+        float fi = static_cast<float>(i);
+        float speed = 0.055f + 0.025f * static_cast<float>(i % 4);
+        float phase = fmodf(game.elapsedTime * speed + fi * 0.173f, 1.0f);
+        float ex = fmodf(fi * 97.3f + sinf(game.elapsedTime * 0.9f + fi) * 34.0f + screenW, static_cast<float>(screenW));
+        float ey = static_cast<float>(screenH) * (1.05f - phase * 1.15f);
+        float alpha = sinf(phase * PI) * 0.72f;
+        float sz = 1.6f + static_cast<float>(i % 3) * 0.9f;
+        Color col = (i % 3 == 0) ? Color{255, 215, 115, 255} : Color{235, 125, 48, 255};
+        DrawCircleV({ex, ey}, sz, Fade(col, alpha));
+    }
+
+    // Left Gothic Title Emblem
+    const int titleX = 62;
+    const int titleY = std::max(54, static_cast<int>(screenH * 0.10f));
+    // Subtle crimson-gold glow behind title
+    UiText("NIGHTTIDE", titleX + 3, titleY + 3, 62, Fade(Color{135, 24, 32, 255}, 0.70f));
+    UiText("NIGHTTIDE", titleX, titleY, 62, GOLD);
+    DrawRectangle(titleX, titleY + 66, 330, 2, Fade(GOLD, 0.65f));
+    DrawPoly({static_cast<float>(titleX) + 165.0f, static_cast<float>(titleY + 67)}, 4, 5.5f, 0.0f, GOLD);
+    UiText("CROWN OF THE DROWNED ARMADA", titleX + 2, titleY + 78, 15, Color{215, 194, 158, 255});
+
+    // Interactive Marooned-style vertical button stack (with Gothic slide-right hover & crimson-gold accent!)
+    int selZone = std::max(0, std::min(3, game.menuSelectedZone));
+    for (int i = 0; i < L.btnCount; ++i)
+    {
+        Rectangle r = L.buttons[i];
+        bool hovered = CheckCollisionPointRec(mouse, r);
+        bool selected = (i == game.menuSelectedIdx) || hovered;
+        if (selected)
+            r.x += 10.0f;
+
+        Color bg = selected ? Fade(Color{42, 28, 20, 255}, 0.92f) : Fade(Color{12, 14, 20, 255}, 0.78f);
+        Color border = selected ? GOLD : Fade(Color{118, 108, 92, 255}, 0.55f);
+        DrawRectangleRec(r, bg);
+        DrawRectangleLinesEx(r, selected ? 1.8f : 1.0f, border);
+        if (selected)
+        {
+            DrawRectangle(static_cast<int>(r.x), static_cast<int>(r.y), 5, static_cast<int>(r.height),
+                          Color{215, 58, 42, 255});
+            DrawPoly({r.x + r.width - 16.0f, r.y + r.height * 0.5f}, 4, 4.5f, 0.0f, GOLD);
+        }
+
+        const char *label = "";
+        int act = L.actionIds[i];
+        if (act == 0)
+            label = "CONTINUE VOYAGE";
+        else if (act == 1)
+            label = hasSave ? "NEW VOYAGE" : "BEGIN VOYAGE";
+        else if (act == 2)
+            label = TextFormat("ACT %s:  < %s >", MENU_REALMS[static_cast<size_t>(selZone)].roman,
+                               MENU_REALMS[static_cast<size_t>(selZone)].name);
+        else if (act == 3)
+            label = (game.menuPanel == 1) ? "OPTIONS  [OPEN]" : "OPTIONS";
+        else if (act == 4)
+            label = (game.menuPanel == 2) ? "CONTROLS  [OPEN]" : "CONTROLS";
+        else
+            label = "QUIT";
+
+        Color txtCol = selected ? GOLD : Color{218, 212, 200, 255};
+        if (act == 5 && selected)
+            txtCol = Color{245, 115, 105, 255};
+        int fontSize = (act == 2) ? 16 : 19;
+        UiText(label, static_cast<int>(r.x) + 18, static_cast<int>(r.y + (r.height - fontSize) * 0.5f), fontSize, txtCol);
+    }
+
+    // Right Contextual Panel (Realm Blueprint Chronicle / Interactive Options Sliders / Controls Guide)
+    Rectangle p = L.rightPanel;
+    DrawGothicFrame(p, Fade(Color{11, 13, 19, 255}, 0.88f), Fade(GOLD, 0.62f));
+    int px = static_cast<int>(p.x);
+    int py = static_cast<int>(p.y);
+    int pw = static_cast<int>(p.width);
+
+    if (game.menuPanel == 1)
+    {
+        // OPTIONS PANEL (Draggable Mouse Sliders + Visual Preset + Fullscreen)
+        const char *hdr = "CAPTAIN'S OPTIONS";
+        UiText(hdr, px + (pw - UiMeasure(hdr, 24)) / 2, py + 22, 24, GOLD);
+        DrawLine(px + 30, py + 58, px + pw - 30, py + 58, Fade(GOLD, 0.40f));
+
+        auto drawSlider = [&](Rectangle track, const char *name, const char *valText, float t, bool active)
+        {
+            UiText(name, static_cast<int>(track.x), static_cast<int>(track.y) - 26, 16, RAYWHITE);
+            int vw = UiMeasure(valText, 16);
+            UiText(valText, static_cast<int>(track.x + track.width) - vw, static_cast<int>(track.y) - 26, 16, GOLD);
+
+            DrawRectangleRec(track, Color{24, 26, 36, 255});
+            DrawRectangle(static_cast<int>(track.x), static_cast<int>(track.y),
+                          static_cast<int>(track.width * Clamp(t, 0.0f, 1.0f)), static_cast<int>(track.height),
+                          active ? Color{215, 155, 55, 255} : Color{168, 42, 48, 255});
+            DrawRectangleLinesEx(track, 1.2f, active ? GOLD : Fade(GOLD, 0.55f));
+
+            float knobX = track.x + track.width * Clamp(t, 0.0f, 1.0f);
+            float knobY = track.y + track.height * 0.5f;
+            DrawPoly({knobX, knobY}, 4, 9.0f, 0.0f, active ? WHITE : GOLD);
+        };
+
+        float sensT = Clamp((game.mouseSensitivity - 0.0010f) / (0.0060f - 0.0010f), 0.0f, 1.0f);
+        int sensPct = static_cast<int>(roundf((game.mouseSensitivity / 0.0025f) * 100.0f));
+        drawSlider(L.sensSlider, "Mouse Sensitivity", TextFormat("%d%%", sensPct), sensT, game.menuDraggingSlider == 1);
+
+        float volT = Clamp(game.audio.masterVolume, 0.0f, 1.0f);
+        int volPct = static_cast<int>(roundf(volT * 100.0f));
+        drawSlider(L.volSlider, "Master Audio Volume", TextFormat("%d%%", volPct), volT, game.menuDraggingSlider == 2);
+
+        auto drawOptBtn = [&](Rectangle br, const char *txt)
+        {
+            bool hov = CheckCollisionPointRec(mouse, br);
+            DrawRectangleRec(br, hov ? Color{44, 34, 26, 245} : Color{22, 24, 34, 235});
+            DrawRectangleLinesEx(br, 1.2f, hov ? GOLD : Fade(GOLD, 0.45f));
+            int tw = UiMeasure(txt, 16);
+            UiText(txt, static_cast<int>(br.x + (br.width - tw) * 0.5f), static_cast<int>(br.y) + 13, 16,
+                   hov ? GOLD : RAYWHITE);
+        };
+
+        drawOptBtn(L.visModeBtn, TextFormat("Visual Style:  %s", GetVisualModeName(game.visualMode)));
+        drawOptBtn(L.fullscreenBtn, IsWindowFullscreen() ? "Display:  Fullscreen  [Click to Toggle]"
+                                                         : "Display:  Windowed  [Click to Toggle]");
+
+        const char *foot = "Drag sliders with Mouse or click buttons";
+        UiText(foot, px + (pw - UiMeasure(foot, 13)) / 2, py + static_cast<int>(p.height) - 34, 13, GRAY);
+    }
+    else if (game.menuPanel == 2)
+    {
+        // CONTROLS & COMBAT GUIDE PANEL
+        const char *hdr = "COMBAT & CONTROLS";
+        UiText(hdr, px + (pw - UiMeasure(hdr, 24)) / 2, py + 22, 24, GOLD);
+        DrawLine(px + 30, py + 58, px + pw - 30, py + 58, Fade(GOLD, 0.40f));
+
+        struct CtrlRow
+        {
+            const char *key;
+            const char *desc;
+        };
+        static constexpr CtrlRow ROWS[11] = {
+            {"W / A / S / D", "Move & Push Puzzle Crates"},
+            {"SHIFT / SPACE", "Sprint  /  Jump"},
+            {"Q  or  L-ALT", "Quickstep Dodge (evade Crimson strikes!)"},
+            {"LMB  /  HOLD LMB", "3-Hit Combo / Charged Cinder Cleave"},
+            {"RMB (Sword / Staff)", "Parry & Reflect Orbs / Ember Nova"},
+            {"E", "Open Doors / Chests / Talk / Portal"},
+            {"1  /  2", "Corsair's Longsword  /  Ember Staff"},
+            {"H  /  J", "Crimson Rum (+38 HP) / Mana Vial (+55)"},
+            {"B  /  C (Candlelight)", "Rest Checkpoint  /  Corsair's Forge"},
+            {"M", "Open Full Cartographer's Dungeon Map"},
+            {"TAB  /  ESC", "Corsair's Ledger & Relics  /  Pause"}};
+
+        int ry = py + 76;
+        for (const auto &row : ROWS)
+        {
+            UiText(row.key, px + 28, ry, 15, GOLD);
+            UiText(row.desc, px + 178, ry, 14, Color{220, 218, 210, 255});
+            ry += 31;
+        }
     }
     else
     {
-        DrawCenteredText("PRESS ENTER OR CLICK TO START", centerY + 90, 24, WHITE);
+        // DEFAULT PANEL: REALM CHRONICLE & LIVE DUNGEON BLUEPRINT PREVIEW!
+        const MenuRealmInfo &ri = MENU_REALMS[static_cast<size_t>(selZone)];
+        UiText(ri.tier, px + (pw - UiMeasure(ri.tier, 13)) / 2, py + 20, 13, Color{165, 205, 235, 255});
+        const char *rTitle = TextFormat("%s.  %s", ri.roman, ri.name);
+        UiText(rTitle, px + (pw - UiMeasure(rTitle, 23)) / 2, py + 40, 23, GOLD);
+        DrawLine(px + 34, py + 72, px + pw - 34, py + 72, Fade(GOLD, 0.40f));
+
+        // Crisp Marooned-style pixel-art dungeon blueprint preview inside an aged obsidian-gold frame!
+        int mapBox = 186;
+        int mx = px + (pw - mapBox) / 2;
+        int my = py + 86;
+        DrawRectangle(mx - 4, my - 4, mapBox + 8, mapBox + 8, Color{6, 8, 12, 255});
+        DrawRectangleLines(mx - 4, my - 4, mapBox + 8, mapBox + 8, Fade(GOLD, 0.65f));
+        Texture2D previewTex = g_realmPreviews[static_cast<size_t>(selZone)];
+        if (previewTex.id != 0)
+        {
+            Rectangle src = {0.0f, 0.0f, static_cast<float>(previewTex.width), static_cast<float>(previewTex.height)};
+            Rectangle dst = {static_cast<float>(mx), static_cast<float>(my), static_cast<float>(mapBox), static_cast<float>(mapBox)};
+            DrawTexturePro(previewTex, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
+        }
+
+        DrawWrappedCenteredText(ri.desc, px + pw / 2, my + mapBox + 18, pw - 56, 15, Color{222, 216, 204, 255});
+
+        // Bottom signature NIGHTTIDE seal bar
+        const char *sealText = "Plunder Gold  ·  Shatter 3 Tide Anchors  ·  Claim the Admiral's Crown";
+        UiText(sealText, px + (pw - UiMeasure(sealText, 12)) / 2, py + static_cast<int>(p.height) - 30, 12,
+               Fade(GOLD, 0.85f));
     }
+
+    // Bottom status bar
+    const char *verStr = "NIGHTTIDE  ·  Dark Pirate × Royal Gothic Dungeon RPG   |   Mouse or [W/S] + [ENTER]";
+    UiText(verStr, 62, screenH - 34, 13, Color{155, 160, 174, 220});
 }
 
 void DrawBossCutsceneOverlay(const Game &game)
 {
     int screenH = GetScreenHeight();
     float alpha = Clamp(sinf((1.0f - Clamp(game.bossCutsceneTimer / 2.6f, 0.0f, 1.0f)) * PI) * 1.45f, 0.0f, 1.0f);
-    DrawCenteredText("SER ALDRIC", screenH - 170, 42, Fade(GOLD, alpha));
-    DrawCenteredText("WARDEN OF THE TIDE", screenH - 122, 20, Fade(Color{195, 215, 235, 255}, alpha));
+    DrawCenteredText("LORD-ADMIRAL SER ALDRIC", screenH - 170, 40, Fade(GOLD, alpha));
+    DrawCenteredText("SOVEREIGN OF THE DROWNED ARMADA", screenH - 122, 20, Fade(Color{195, 215, 235, 255}, alpha));
     if (!game.dialogueText.empty())
         DrawWrappedCenteredText(game.dialogueText.c_str(), GetScreenWidth() / 2, screenH - 80, 760, 17, Fade(RAYWHITE, alpha));
 }
@@ -1001,22 +1854,23 @@ void DrawVictoryOverlay(const Game &game)
     Color rankCol = (rank == 'S') ? GOLD : ((rank == 'A') ? Color{150, 230, 255, 255} : ((rank == 'B') ? GREEN : LIGHTGRAY));
 
     int centerY = screenH / 2;
-    DrawCenteredText("THE BEACON BURNS AGAIN", centerY - 144, 46, GOLD);
-    DrawCenteredText(TextFormat("PILGRIM RANK: %c   %s", rank,
-                                game.ngPlusLevel > 0 ? TextFormat("[CYCLE NG+%d]", game.ngPlusLevel) : "[FIRST VIGIL]"),
+    DrawCenteredText("THE DROWNED CROWN IS YOURS", centerY - 144, 44, GOLD);
+    DrawCenteredText(TextFormat("CORSAIR RANK: %c   %s", rank,
+                                game.ngPlusLevel > 0 ? TextFormat("[VOYAGE NG+%d]", game.ngPlusLevel) : "[FIRST VOYAGE]"),
                      centerY - 90, 24, rankCol);
     DrawWrappedCenteredText(
-        "Ser Aldric's hollow vigil ends at last. As you raise your ember to the shattered lens, golden fire roars across the black sea - and the Nighttide recedes from Oakhaven's shores.",
+        "The Grand Nighttide Anchor shatters beneath your blade. As the Drowned Armada's curse breaks across the Molten Foundry, the black tide ebbs from Oakhaven Harbor — and the Crownless Corsair reigns supreme.",
         screenW / 2, centerY - 48, 640, 18, SKYBLUE);
-    DrawCenteredText(TextFormat("Days Survived: %d   |   Deaths: %d   |   Braziers Lit: %d",
-                                game.clock.dayCount, game.deathCount, totalLit),
+    DrawCenteredText(TextFormat("Days Survived: %d   |   Deaths: %d   |   Relics Claimed: %d / %d",
+                                game.clock.dayCount, game.deathCount, CountOwnedRelics(game.player), RELIC_COUNT),
                      centerY + 34, 18, WHITE);
-    DrawCenteredText(TextFormat("Foes Slain: %d   |   Lore Uncovered: %d / %d   |   Secrets Found: %d",
+    DrawCenteredText(TextFormat("Foes Slain: %d   |   Ledger Lore: %d / %d   |   Secrets Found: %d",
                                 game.totalKills, loreFound, static_cast<int>(LORE_ENTRY_COUNT), game.secretsFound),
                      centerY + 62, 17, GOLD);
-    DrawCenteredText(TextFormat("[G] Enter NIGHTTIDE NG+%d (Keep Upgrades, Fiercer Foes)", game.ngPlusLevel + 1),
+    DrawCenteredText(TextFormat("[G] Sail into NIGHTTIDE NG+%d (Keep Upgrades & Relics, Deadlier Foes)", game.ngPlusLevel + 1),
                      centerY + 104, 21, Color{255, 170, 75, 255});
-    DrawCenteredText("[SPACE] Keep Exploring   |   [ENTER] Fresh New Pilgrimage", centerY + 136, 18, LIGHTGRAY);
+    DrawCenteredText("[SPACE] Keep Plundering   |   [ENTER] Fresh New Voyage", centerY + 136, 18, LIGHTGRAY);
+    (void)totalLit;
 }
 
 void DrawDeadSceneOverlay(const Game &game)
@@ -1067,14 +1921,331 @@ void InitGameUI()
             }
         }
     }
+
+    static constexpr const char *PREVIEW_PATHS[4] = {
+        "assets/maps/marooned_d1.png",
+        "assets/maps/marooned_d2.png",
+        "assets/maps/marooned_d3.png",
+        "assets/maps/marooned_d4.png"};
+    for (size_t i = 0; i < 4; ++i)
+    {
+        g_realmPreviews[i] = {};
+        if (FileExists(PREVIEW_PATHS[i]))
+        {
+            g_realmPreviews[i] = LoadTexture(PREVIEW_PATHS[i]);
+            if (g_realmPreviews[i].id != 0)
+                SetTextureFilter(g_realmPreviews[i], TEXTURE_FILTER_POINT);
+        }
+    }
 }
 
 void UnloadGameUI()
 {
+    for (auto &t : g_realmPreviews)
+    {
+        if (t.id != 0)
+            UnloadTexture(t);
+        t = {};
+    }
     if (g_hasCustomFont && g_uiFont.texture.id != 0)
         UnloadFont(g_uiFont);
     g_uiFont = {};
     g_hasCustomFont = false;
+}
+
+void RenderLoadingScreenFrame(float progress01, const char *title, const char *stageText, int tipIndex)
+{
+    (void)title;
+    (void)stageText;
+    (void)tipIndex;
+    if (!IsWindowReady())
+        return;
+
+    const int sw = GetScreenWidth();
+    const int sh = GetScreenHeight();
+    const float p = Clamp(progress01, 0.0f, 1.0f);
+
+    BeginDrawing();
+    ClearBackground(Color{7, 8, 13, 255});
+    DrawRectangleGradientV(0, 0, sw, sh, Color{10, 11, 18, 255}, Color{16, 11, 16, 255});
+
+    // Clean, minimal Gothic Loading screen — just "Loading..." and a sleek progress bar
+    int cy = sh / 2;
+    DrawCenteredText("Loading...", cy - 34, 34, GOLD);
+
+    const int barW = std::min(380, sw - 160);
+    const int barH = 10;
+    const int bx = (sw - barW) / 2;
+    const int by = cy + 16;
+    DrawRectangle(bx - 2, by - 2, barW + 4, barH + 4, Color{12, 13, 20, 255});
+    DrawRectangleLines(bx - 2, by - 2, barW + 4, barH + 4, Fade(GOLD, 0.65f));
+
+    int fillW = static_cast<int>(static_cast<float>(barW) * p);
+    if (fillW > 0)
+    {
+        DrawRectangleGradientH(bx, by, fillW, barH, Color{150, 28, 36, 255}, Color{240, 180, 62, 255});
+    }
+
+    EndDrawing();
+}
+
+void UpdateTitleMenuUI(Game &game)
+{
+    const bool hasSave = HasSaveFile();
+    const TitleMenuLayout L = ComputeTitleMenuLayout(hasSave);
+    const Vector2 mouse = GetMousePosition();
+
+    if (game.menuSelectedIdx < 0 || game.menuSelectedIdx >= L.btnCount)
+        game.menuSelectedIdx = 0;
+
+    // 1. Keyboard vertical navigation
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S))
+    {
+        game.menuSelectedIdx = (game.menuSelectedIdx + 1) % L.btnCount;
+        PlaySfx(game.audio, SfxId::Pickup, 0.35f);
+    }
+    else if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W))
+    {
+        game.menuSelectedIdx = (game.menuSelectedIdx + L.btnCount - 1) % L.btnCount;
+        PlaySfx(game.audio, SfxId::Pickup, 0.35f);
+    }
+
+    // 2. Mouse hover tracks selection cleanly
+    static int prevHover = -1;
+    int curHover = -1;
+    for (int i = 0; i < L.btnCount; ++i)
+    {
+        if (CheckCollisionPointRec(mouse, L.buttons[i]))
+        {
+            curHover = i;
+            game.menuSelectedIdx = i;
+            break;
+        }
+    }
+    if (curHover >= 0 && curHover != prevHover)
+        PlaySfx(game.audio, SfxId::Pickup, 0.25f);
+    prevHover = curHover;
+
+    // 3. Interactive Right-Panel Options Sliders & Buttons
+    if (game.menuPanel == 1)
+    {
+        Rectangle sensHit = {L.sensSlider.x, L.sensSlider.y - 12.0f, L.sensSlider.width, L.sensSlider.height + 24.0f};
+        Rectangle volHit = {L.volSlider.x, L.volSlider.y - 12.0f, L.volSlider.width, L.volSlider.height + 24.0f};
+
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        {
+            if (CheckCollisionPointRec(mouse, sensHit))
+                game.menuDraggingSlider = 1;
+            else if (CheckCollisionPointRec(mouse, volHit))
+                game.menuDraggingSlider = 2;
+            else if (CheckCollisionPointRec(mouse, L.visModeBtn))
+            {
+                game.visualMode = (game.visualMode + 1) % 3;
+                PlaySfx(game.audio, SfxId::Pickup, 0.45f);
+            }
+            else if (CheckCollisionPointRec(mouse, L.fullscreenBtn))
+            {
+                ToggleFullscreen();
+                PlaySfx(game.audio, SfxId::Pickup, 0.45f);
+            }
+        }
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT))
+            game.menuDraggingSlider = 0;
+
+        if (game.menuDraggingSlider == 1)
+        {
+            float t = Clamp((mouse.x - L.sensSlider.x) / fmaxf(1.0f, L.sensSlider.width), 0.0f, 1.0f);
+            game.mouseSensitivity = Lerp(0.0010f, 0.0060f, t);
+            game.camera.mouseSensitivity = game.mouseSensitivity;
+        }
+        else if (game.menuDraggingSlider == 2)
+        {
+            float t = Clamp((mouse.x - L.volSlider.x) / fmaxf(1.0f, L.volSlider.width), 0.0f, 1.0f);
+            SetAudioMasterVolume(game.audio, t);
+        }
+    }
+
+    // 4. Left / Right keyboard support for Realm Select
+    int activeAction = L.actionIds[game.menuSelectedIdx];
+    if (activeAction == 2)
+    {
+        if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D))
+        {
+            game.menuSelectedZone = (game.menuSelectedZone + 1) % 4;
+            game.menuPanel = 0;
+            PlaySfx(game.audio, SfxId::Pickup, 0.40f);
+        }
+        else if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A))
+        {
+            game.menuSelectedZone = (game.menuSelectedZone + 3) % 4;
+            game.menuPanel = 0;
+            PlaySfx(game.audio, SfxId::Pickup, 0.40f);
+        }
+    }
+
+    // 5. Execute button on Click or Enter/Space
+    bool activate = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) ||
+                    (curHover >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
+    if (activate)
+    {
+        PlaySfx(game.audio, SfxId::Craft, 0.65f);
+        switch (activeAction)
+        {
+        case 0: // Continue saved pilgrimage
+            LaunchGameFromMenu(game, true, game.menuSelectedZone);
+            break;
+        case 1: // Begin / New pilgrimage in selected realm
+            LaunchGameFromMenu(game, false, game.menuSelectedZone);
+            break;
+        case 2: // Cycle selected Realm & focus Realm Preview panel
+            game.menuSelectedZone = (game.menuSelectedZone + 1) % 4;
+            game.menuPanel = 0;
+            break;
+        case 3: // Toggle Options panel
+            game.menuPanel = (game.menuPanel == 1) ? 0 : 1;
+            break;
+        case 4: // Toggle Controls panel
+            game.menuPanel = (game.menuPanel == 2) ? 0 : 2;
+            break;
+        case 5: // Quit
+            game.shouldQuit = true;
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+void UpdatePauseMenuUI(Game &game)
+{
+    if (IsKeyPressed(KEY_ESCAPE))
+    {
+        game.menuDraggingSlider = 0;
+        DisableCursor();
+        PollInputEvents();
+        game.state = GameState::Playing;
+        return;
+    }
+
+    const TitleMenuLayout L = ComputePauseMenuLayout();
+    const Vector2 mouse = GetMousePosition();
+
+    if (game.menuSelectedIdx < 0 || game.menuSelectedIdx >= L.btnCount)
+        game.menuSelectedIdx = 0;
+
+    // 1. Keyboard vertical navigation
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S))
+    {
+        game.menuSelectedIdx = (game.menuSelectedIdx + 1) % L.btnCount;
+        PlaySfx(game.audio, SfxId::Pickup, 0.35f);
+    }
+    else if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W))
+    {
+        game.menuSelectedIdx = (game.menuSelectedIdx + L.btnCount - 1) % L.btnCount;
+        PlaySfx(game.audio, SfxId::Pickup, 0.35f);
+    }
+
+    // 2. Mouse hover tracks selection cleanly
+    static int prevPauseHover = -1;
+    int curHover = -1;
+    for (int i = 0; i < L.btnCount; ++i)
+    {
+        if (CheckCollisionPointRec(mouse, L.buttons[i]))
+        {
+            curHover = i;
+            game.menuSelectedIdx = i;
+            break;
+        }
+    }
+    if (curHover >= 0 && curHover != prevPauseHover)
+        PlaySfx(game.audio, SfxId::Pickup, 0.25f);
+    prevPauseHover = curHover;
+
+    // 3. Interactive Right-Panel Options Sliders & Buttons
+    if (game.menuPanel == 1)
+    {
+        Rectangle sensHit = {L.sensSlider.x, L.sensSlider.y - 12.0f, L.sensSlider.width, L.sensSlider.height + 24.0f};
+        Rectangle volHit = {L.volSlider.x, L.volSlider.y - 12.0f, L.volSlider.width, L.volSlider.height + 24.0f};
+
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        {
+            if (CheckCollisionPointRec(mouse, sensHit))
+                game.menuDraggingSlider = 1;
+            else if (CheckCollisionPointRec(mouse, volHit))
+                game.menuDraggingSlider = 2;
+            else if (CheckCollisionPointRec(mouse, L.visModeBtn))
+            {
+                game.visualMode = (game.visualMode + 1) % 3;
+                PlaySfx(game.audio, SfxId::Pickup, 0.45f);
+            }
+            else if (CheckCollisionPointRec(mouse, L.fullscreenBtn))
+            {
+                ToggleFullscreen();
+                PlaySfx(game.audio, SfxId::Pickup, 0.45f);
+            }
+        }
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT))
+            game.menuDraggingSlider = 0;
+
+        if (game.menuDraggingSlider == 1)
+        {
+            float t = Clamp((mouse.x - L.sensSlider.x) / fmaxf(1.0f, L.sensSlider.width), 0.0f, 1.0f);
+            game.mouseSensitivity = Lerp(0.0010f, 0.0060f, t);
+            game.camera.mouseSensitivity = game.mouseSensitivity;
+        }
+        else if (game.menuDraggingSlider == 2)
+        {
+            float t = Clamp((mouse.x - L.volSlider.x) / fmaxf(1.0f, L.volSlider.width), 0.0f, 1.0f);
+            SetAudioMasterVolume(game.audio, t);
+        }
+    }
+
+    // 4. Execute button on Click or Enter/Space
+    bool activate = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) ||
+                    (curHover >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
+    if (activate)
+    {
+        int activeAction = L.actionIds[game.menuSelectedIdx];
+        switch (activeAction)
+        {
+        case 0: // Resume Voyage
+            PlaySfx(game.audio, SfxId::Pickup, 0.45f);
+            game.menuDraggingSlider = 0;
+            DisableCursor();
+            PollInputEvents();
+            game.state = GameState::Playing;
+            break;
+        case 1: // Save Voyage
+            if (SaveGameState(game))
+            {
+                PlaySfx(game.audio, SfxId::Craft, 0.70f);
+                game.statusToast = "Voyage Saved!";
+                game.statusToastTimer = 1.8f;
+            }
+            break;
+        case 2: // Toggle Options panel
+            PlaySfx(game.audio, SfxId::Pickup, 0.40f);
+            game.menuPanel = (game.menuPanel == 1) ? 0 : 1;
+            break;
+        case 3: // Toggle Controls panel
+            PlaySfx(game.audio, SfxId::Pickup, 0.40f);
+            game.menuPanel = (game.menuPanel == 2) ? 0 : 2;
+            break;
+        case 4: // Return to Main Menu
+            PlaySfx(game.audio, SfxId::Craft, 0.55f);
+            game.menuSelectedIdx = 0;
+            game.menuPanel = 0;
+            game.menuDraggingSlider = 0;
+            EnableCursor();
+            game.state = GameState::Title;
+            break;
+        case 5: // Quit
+            game.shouldQuit = true;
+            break;
+        default:
+            break;
+        }
+    }
 }
 
 void DrawGameUI(const Game &game)
@@ -1084,7 +2255,7 @@ void DrawGameUI(const Game &game)
     switch (game.state)
     {
     case GameState::Title:
-        DrawTitleOverlay();
+        DrawTitleOverlay(game);
         break;
     case GameState::Intro:
         DrawIntroOverlay();
@@ -1110,6 +2281,10 @@ void DrawGameUI(const Game &game)
     case GameState::Codex:
         DrawHUD(game);
         DrawCodexOverlay(game);
+        break;
+    case GameState::FullMap:
+        DrawHUD(game);
+        DrawFullMapOverlay(game);
         break;
     case GameState::NpcDialogue:
         DrawHUD(game);

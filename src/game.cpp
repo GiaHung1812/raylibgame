@@ -8,12 +8,14 @@
 #include "crafting.h"
 #include "item.h"
 #include "save.h"
+#include "ui.h"
 
 namespace
 {
 constexpr float PARRY_WINDOW_SEC = 0.26f;
 constexpr float RIPOSTE_WINDOW_SEC = 1.05f;
 constexpr float FIREBALL_MANA_COST = 20.0f;
+constexpr float EMBER_NOVA_MANA_COST = 28.0f;
 
 float RandSpark(float minVal, float maxVal)
 {
@@ -209,9 +211,9 @@ void SpawnHitBurst(Game &game, Vector3 origin, Vector3 impactDir, EnemyType enem
         return;
     }
 
-    if (enemyType == EnemyType::CursedGuard)
+    if (enemyType == EnemyType::CursedGuard || enemyType == EnemyType::CryptBrute)
     {
-        // Armored knight: steel clang sparks + dark-iron armor chips + heavy crimson blood spray
+        // Armored knight / Crypt Brute: steel clang sparks + dark-iron armor chips + heavy crimson blood spray
         int sparkCount = heavy ? 11 : 7;
         for (int i = 0; i < sparkCount; ++i)
         {
@@ -252,6 +254,40 @@ void SpawnHitBurst(Game &game, Vector3 origin, Vector3 impactDir, EnemyType enem
             sp.life = sp.maxLife;
             sp.color = (i % 3 == 0) ? Color{125, 10, 18, 255} : Color{198, 20, 30, 255};
             sp.size = heavy ? RandSpark(0.032f, 0.048f) : RandSpark(0.026f, 0.038f);
+            sp.style = SparkStyle::BloodDrop;
+            sp.gravity = 12.0f;
+            game.sparks.push_back(sp);
+        }
+        return;
+    }
+
+    if (enemyType == EnemyType::AshCultist)
+    {
+        // Occult Hexer: violet-amber arcane sparks + crimson blood spray
+        int sparkCount = heavy ? 14 : 9;
+        for (int i = 0; i < sparkCount; ++i)
+        {
+            CombatSpark sp{};
+            sp.position = origin;
+            sp.velocity = Vector3Scale(randConeDir(0.2f, 1.0f), RandSpark(1.6f, 4.8f));
+            sp.maxLife = RandSpark(0.32f, 0.65f);
+            sp.life = sp.maxLife;
+            sp.color = (i % 3 == 0) ? Color{255, 165, 62, 255} : Color{195, 85, 245, 245};
+            sp.size = RandSpark(0.036f, 0.068f);
+            sp.style = SparkStyle::SpectralWisp;
+            sp.gravity = -1.2f;
+            game.sparks.push_back(sp);
+        }
+        int bloodCount = heavy ? 12 : 8;
+        for (int i = 0; i < bloodCount; ++i)
+        {
+            CombatSpark sp{};
+            sp.position = origin;
+            sp.velocity = Vector3Scale(randConeDir(0.15f, 0.95f), RandSpark(1.4f, 4.2f));
+            sp.maxLife = RandSpark(0.75f, 1.40f);
+            sp.life = sp.maxLife;
+            sp.color = Color{188, 22, 34, 255};
+            sp.size = RandSpark(0.026f, 0.038f);
             sp.style = SparkStyle::BloodDrop;
             sp.gravity = 12.0f;
             game.sparks.push_back(sp);
@@ -343,16 +379,17 @@ void SpawnSlashArc(Game &game, Vector3 hitPoint, const Camera3D &cam,
     else
     {
         (void)weaponType;
+        bool isCleave = (attackType == SwordAttackType::CinderCleave);
         arc.isThrust = false;
         float dirSign = (attackType == SwordAttackType::LeftSlash) ? 1.0f : -1.0f;
         arc.axisA = Vector3Normalize(Vector3Add(Vector3Scale(camRight, dirSign * 0.86f),
-                                                Vector3Scale(camUp, -0.50f)));
+                                                Vector3Scale(camUp, isCleave ? -0.18f : -0.50f)));
         arc.axisB = Vector3Normalize(Vector3Add(Vector3Scale(camFwd, -0.55f),
                                                 Vector3Scale(camUp, 0.35f)));
-        arc.radius = 0.64f;
-        arc.thickness = 0.075f;
-        arc.coreColor = WHITE;
-        arc.glowColor = Color{235, 240, 255, 255};
+        arc.radius = isCleave ? 0.96f : 0.64f;
+        arc.thickness = isCleave ? 0.125f : 0.075f;
+        arc.coreColor = isCleave ? Color{255, 248, 195, 255} : WHITE;
+        arc.glowColor = isCleave ? Color{255, 118, 32, 255} : Color{235, 240, 255, 255};
     }
 
     game.slashArcs.push_back(arc);
@@ -370,6 +407,36 @@ void UpdateSlashArcs(std::vector<SlashArc> &arcs, float dt)
             arcs[write++] = arcs[i];
     }
     arcs.resize(write);
+}
+
+void UpdateNovaWaves(std::vector<NovaWave> &waves, float dt)
+{
+    for (auto &w : waves)
+        w.life -= dt;
+    size_t write = 0;
+    for (size_t i = 0; i < waves.size(); ++i)
+        if (waves[i].life > 0.0f)
+            waves[write++] = waves[i];
+    waves.resize(write);
+}
+
+void DrawNovaWaves3D(const std::vector<NovaWave> &waves)
+{
+    if (waves.empty())
+        return;
+    rlDisableDepthMask();
+    for (const auto &w : waves)
+    {
+        float u = 1.0f - Clamp(w.life / fmaxf(w.maxLife, 0.01f), 0.0f, 1.0f);
+        float alpha = (1.0f - u) * (1.0f - u * 0.35f);
+        float r = Lerp(0.45f, w.maxRadius, 1.0f - (1.0f - u) * (1.0f - u));
+        DrawCylinder({w.origin.x, w.origin.y + 0.12f, w.origin.z}, r, r * 1.06f, 0.10f, 28,
+                     Fade(w.color, alpha * 0.45f));
+        DrawCylinderWires({w.origin.x, w.origin.y + 0.22f, w.origin.z}, r, r, 0.22f, 28,
+                          Fade(GOLD, alpha * 0.92f));
+        DrawSphere({w.origin.x, w.origin.y + 0.5f, w.origin.z}, r * 0.38f, Fade(w.color, alpha * 0.24f));
+    }
+    rlEnableDepthMask();
 }
 
 void DrawSlashArcs3D(const std::vector<SlashArc> &arcs)
@@ -478,7 +545,7 @@ void UpdateSparks(std::vector<CombatSpark> &sparks, const World &world, float dt
             continue;
         }
 
-        float groundY = GetWorldGroundHeight(world, sp.position.x, sp.position.z) + 0.015f;
+        float groundY = GetWorldSupportHeight(world, sp.position.x, sp.position.z, sp.position.y, 0.05f) + 0.015f;
         if (sp.position.y < groundY)
         {
             sp.position.y = groundY;
@@ -602,17 +669,17 @@ void DrawSparks3D(const std::vector<CombatSpark> &sparks)
 }
 
 constexpr std::array<ZoneConfig, 4> ZONES = {{
-    {"assets/dungeon_map.png",
-     {"Sunken Crypt", {18, 22, 32, 255}, {44, 47, 56, 255}, {88, 92, 104, 255}, {52, 56, 66, 255}, false, 0},
+    {"assets/maps/marooned_d1.png",
+     {"The Sunken Bastion", {18, 22, 36, 255}, {72, 76, 86, 255}, {132, 136, 148, 255}, {58, 62, 74, 255}, false, 0},
      -1, 1},
-    {"assets/woods_map.png",
-     {"Mire Woods", {88, 122, 112, 255}, {52, 80, 48, 255}, {78, 62, 48, 255}, {46, 36, 26, 255}, true, 1},
+    {"assets/maps/marooned_d2.png",
+     {"Drowned Aristocrat Vaults", {14, 28, 30, 255}, {64, 84, 80, 255}, {118, 138, 134, 255}, {48, 64, 66, 255}, false, 1},
      0, 2},
-    {"assets/mine_map.png",
-     {"Abandoned Mine", {16, 14, 20, 255}, {52, 44, 40, 255}, {92, 74, 64, 255}, {52, 40, 34, 255}, false, 2},
+    {"assets/maps/marooned_d3.png",
+     {"The Royal Ossuary", {20, 14, 28, 255}, {70, 62, 64, 255}, {128, 114, 118, 255}, {56, 48, 52, 255}, false, 2},
      1, 3},
-    {"assets/lighthouse_map.png",
-     {"Old Lighthouse", {64, 82, 108, 255}, {58, 62, 72, 255}, {108, 112, 122, 255}, {62, 66, 76, 255}, true, 3},
+    {"assets/maps/marooned_d4.png",
+     {"Molten Flagship Foundry", {32, 14, 14, 255}, {82, 58, 52, 255}, {140, 110, 102, 255}, {72, 46, 42, 255}, false, 3},
      2, -1},
 }};
 
@@ -620,6 +687,15 @@ void EnterZone(Game &game, int zoneIndex, bool viaReturnPortal)
 {
     if (zoneIndex < 0 || zoneIndex >= static_cast<int>(ZONES.size()))
         return;
+
+    bool showZoneLoading = (!game.zones[static_cast<size_t>(zoneIndex)].initialized &&
+                            game.worldAssets.ready &&
+                            game.state == GameState::Playing);
+    if (showZoneLoading)
+    {
+        RenderLoadingScreenFrame(0.35f, ZONES[static_cast<size_t>(zoneIndex)].theme.name,
+                                 "Breaching the Royal Fortress vaults...", zoneIndex);
+    }
 
     EnsureZoneInitialized(game, zoneIndex);
     ZoneState &zone = game.zones[static_cast<size_t>(zoneIndex)];
@@ -645,17 +721,28 @@ void EnterZone(Game &game, int zoneIndex, bool viaReturnPortal)
 
     game.player.position = targetPos;
     game.player.velocity = {0.0f, 0.0f, 0.0f};
+    game.currentRegionName = zone.world.isOpenWorld ? GetOpenWorldRegionName(targetPos) : zone.world.theme.name;
     game.fadeBlack = 1.0f;
     InitGameCamera(game.camera, GetPlayerEyePosition(game.player));
+    game.camera.yaw = zone.world.spawnYawRad;
+    Vector3 startFwd = {sinf(game.camera.yaw), 0.0f, -cosf(game.camera.yaw)};
+    game.camera.playerCamera.target = Vector3Add(game.camera.playerCamera.position, startFwd);
     game.camera.mouseSensitivity = game.mouseSensitivity;
     RevealMinimapAround(zone.world, targetPos, 9.0f);
+
+    if (showZoneLoading)
+    {
+        RenderLoadingScreenFrame(1.0f, ZONES[static_cast<size_t>(zoneIndex)].theme.name,
+                                 "The Ember Burns...", zoneIndex);
+    }
 }
 
 void RespawnInCurrentZone(Game &game)
 {
     ZoneState &zone = GetActiveZone(game);
 
-    game.player.position = zone.spawnPos;
+    game.player.position = zone.world.hasRestBrazier ? zone.world.lastRestBrazierPos : zone.spawnPos;
+    game.currentRegionName = zone.world.isOpenWorld ? GetOpenWorldRegionName(game.player.position) : zone.world.theme.name;
     game.player.velocity = {0.0f, 0.0f, 0.0f};
     game.player.health = game.player.maxHealth;
     game.player.mana = game.player.maxMana;
@@ -677,6 +764,9 @@ void RespawnInCurrentZone(Game &game)
     game.weapon.activeType = keptWeapon;
 
     InitGameCamera(game.camera, GetPlayerEyePosition(game.player));
+    game.camera.yaw = zone.world.spawnYawRad;
+    Vector3 respawnFwd = {sinf(game.camera.yaw), 0.0f, -cosf(game.camera.yaw)};
+    game.camera.playerCamera.target = Vector3Add(game.camera.playerCamera.position, respawnFwd);
     game.camera.mouseSensitivity = game.mouseSensitivity;
     game.hitIndicatorTimer = 0.0f;
     game.hitStopTimer = 0.0f;
@@ -685,31 +775,250 @@ void RespawnInCurrentZone(Game &game)
     game.sparks.clear();
     game.slashArcs.clear();
     game.floatingNumbers.clear();
+    game.novaWaves.clear();
     game.projectiles.clear();
+    game.swordCharging = false;
+    game.swordChargeHold = 0.0f;
+    game.emberNovaCooldown = 0.0f;
     game.interactHint = InteractHint::None;
     game.fadeBlack = 1.0f;
     game.bossCutsceneTimer = 0.0f;
     game.letterboxAmount = 0.0f;
 
-    // Dark-fantasy Souls loop: zone guardians return when you fall (doors, braziers, chests & secrets stay!)
+    // Dark-fantasy Souls loop: zone guardians return when you fall (doors, braziers, chests, Tide Anchors & defeated Boss stay!)
     RespawnZoneEnemies(zone.world, game.ngPlusLevel);
+    if (game.bossDefeated)
+    {
+        zone.world.enemies.erase(
+            std::remove_if(zone.world.enemies.begin(), zone.world.enemies.end(),
+                           [](const Enemy &e) { return e.type == EnemyType::Boss; }),
+            zone.world.enemies.end());
+    }
     zone.cleared = zone.world.enemies.empty();
 }
 
-void OnEnemyKilled(Game &game, Vector3 killPos, bool wasElite)
+void OnTideAnchorDestroyed(Game &game, Vector3 anchorPos)
+{
+    World &world = GetActiveZone(game).world;
+    game.player.inventory[ItemType::Gold] += 100;
+    game.secretsFound += 1;
+    if (!world.isOpenWorld && game.currentZone >= 0 && game.currentZone < 3)
+        game.tideAnchorsBroken[static_cast<size_t>(game.currentZone)] = true;
+
+    SpawnExplosionSparks(game, {anchorPos.x, anchorPos.y + 1.8f, anchorPos.z}, 36, 2.5f, 7.6f, Color{195, 110, 255, 255});
+    SpawnExplosionSparks(game, {anchorPos.x, anchorPos.y + 1.8f, anchorPos.z}, 20, 1.8f, 5.8f, GOLD);
+    SpawnFloatingNumber(game, {anchorPos.x, anchorPos.y + 2.4f, anchorPos.z}, "ANCHOR SHATTERED! +100g", Color{215, 145, 255, 255}, 1.45f, 1.6f);
+    AddCameraKick(game.camera, 3.0f, 0.0f);
+    game.screenAberration = 0.85f;
+    PlaySfx(game.audio, SfxId::BossRoar, 0.85f, 0.06f);
+
+    // Ambush! A Shadow Wraith & Cursed Guard erupt from the shattered Anchor!
+    static constexpr float OFFSETS[2][2] = {{-2.2f, 1.6f}, {2.2f, -1.6f}};
+    static constexpr EnemyType AMBUSH_TYPES[2] = {EnemyType::ShadowWraith, EnemyType::CursedGuard};
+    for (int i = 0; i < 2; ++i)
+    {
+        float sx = anchorPos.x + OFFSETS[i][0];
+        float sz = anchorPos.z + OFFSETS[i][1];
+        float sy = GetWorldGroundHeight(world, sx, sz);
+        Enemy ambusher;
+        InitEnemy(ambusher, {sx, sy, sz}, AMBUSH_TYPES[i]);
+        if (game.ngPlusLevel > 0)
+            ApplyEnemyNgPlusScaling(ambusher, game.ngPlusLevel);
+        if (!CheckWorldCollision(GetEnemyAABB(ambusher), world.obstacles))
+        {
+            ambusher.state = EnemyState::Chase;
+            ambusher.lastKnownPlayerPos = game.player.position;
+            ambusher.hasLastKnownPos = true;
+            world.enemies.push_back(ambusher);
+        }
+    }
+
+    if (!world.isOpenWorld && game.currentZone == 3 && !game.bossDefeated)
+    {
+        game.bossDefeated = true;
+        PlaySfx(game.audio, SfxId::SecretReveal, 0.95f);
+        PlaySfx(game.audio, SfxId::ChestOpen, 0.95f);
+        ShowToast(game, "GRAND NIGHTTIDE ANCHOR SHATTERED! The Armada's curse is broken!", 4.5f);
+        SaveGameState(game);
+        game.state = GameState::Victory;
+        return;
+    }
+
+    int rem = CountRemainingGlobalTideAnchors(game);
+    if (rem <= 0)
+    {
+        PlaySfx(game.audio, SfxId::SecretReveal, 0.95f);
+        ShowToast(game, "ALL 3 TIDE ANCHORS SHATTERED! Enter the Molten Foundry to break the Grand Anchor!", 4.4f);
+        ShowDialogue(game, "The black tide recedes — ascend into the Molten Foundry and shatter the Grand Nighttide Anchor!", 5.0f);
+    }
+    else
+    {
+        ShowToast(game, TextFormat("TIDE ANCHOR SHATTERED! +100 Gold (%d remaining in Acts I-III)", rem), 3.4f);
+    }
+    SaveGameState(game);
+}
+
+void OnMiniBossDefeated(Game &game, int miniBossId, Vector3 killPos)
+{
+    RelicId reward = RelicId::CrimsonFang;
+    const char *title = "MINI-BOSS VANQUISHED!";
+    if (miniBossId == 1)
+    {
+        reward = RelicId::CrimsonFang;
+        title = "CAPTAIN BLACKWAKE VANQUISHED!";
+    }
+    else if (miniBossId == 2)
+    {
+        reward = RelicId::CinderSigil;
+        title = "INQUISITOR SALAZAR VANQUISHED!";
+    }
+    else if (miniBossId == 3)
+    {
+        reward = RelicId::WardensCrest;
+        title = "MADAME BELLAMY VANQUISHED!";
+    }
+
+    int unlockedIdx = -1;
+    if (UnlockRelic(game.player, reward))
+        unlockedIdx = static_cast<int>(reward);
+    else
+        unlockedIdx = GrantNextUnownedRelic(game.player);
+
+    game.novaWaves.push_back({killPos, 0.52f, 0.52f, 5.5f, GOLD});
+    SpawnExplosionSparks(game, {killPos.x, killPos.y + 1.2f, killPos.z}, 36, 2.4f, 7.6f, GOLD);
+    PlaySfx(game.audio, SfxId::SecretReveal, 0.95f);
+
+    if (unlockedIdx >= 0)
+    {
+        SpawnFloatingNumber(game, {killPos.x, killPos.y + 2.2f, killPos.z},
+                            TextFormat("RELIC: %s!", GetRelicName(unlockedIdx)), GOLD, 1.5f, 1.8f);
+        ShowToast(game, TextFormat("%s Claimed Relic: %s [Tab]!", title, GetRelicName(unlockedIdx)), 4.6f);
+    }
+    else
+    {
+        game.player.inventory[ItemType::Gold] += 150;
+        ShowToast(game, TextFormat("%s +150 Gold Bounty!", title), 3.6f);
+    }
+    SaveGameState(game);
+}
+
+void OnEnemyKilled(Game &game, Vector3 killPos, bool wasElite, bool wasMiniBoss = false, int miniBossId = 0)
 {
     game.totalKills += 1;
-    PlaySfx3D(game.audio, SfxId::EnemyKill, killPos, game.camera.playerCamera, 0.90f);
+    PlaySfx3D(game.audio, SfxId::EnemyKill, killPos, game.camera.playerCamera, 0.92f);
     SpawnExplosionSparks(game, {killPos.x, killPos.y + 1.0f, killPos.z},
-                         wasElite ? 24 : 10, 1.8f, wasElite ? 6.2f : 4.2f,
+                         wasElite ? 28 : 14, 2.0f, wasElite ? 6.8f : 4.8f,
                          wasElite ? GOLD : ORANGE);
 
-    if (wasElite)
+    // Ember Siphon on Kill: aggressive execution restores HP & Mana and adds visceral combat punch!
+    float healAmt = wasMiniBoss ? 40.0f : (wasElite ? 24.0f : 10.0f);
+    HealPlayer(game.player, healAmt);
+    RestoreMana(game.player, wasElite ? 30.0f : 15.0f);
+    game.screenAberration = fmaxf(game.screenAberration, wasElite ? 0.55f : 0.22f);
+    game.hitStopTimer = fmaxf(game.hitStopTimer, wasElite ? 0.095f : 0.042f);
+    AddCameraKick(game.camera, wasElite ? 2.1f : 0.85f, RandSpark(-0.6f, 0.6f));
+
+    // Gold-Drinker Coin Relic: +35% bonus Gold + brief Haste surge on kill!
+    if (IsRelicEquipped(game.player, RelicId::GoldDrinker))
     {
-        game.hitStopTimer = fmaxf(game.hitStopTimer, 0.085f);
-        AddCameraKick(game.camera, 1.8f, 0.0f);
-        ShowToast(game, "ELITE CHAMPION FALLEN! Claim its Gold bounty.", 2.6f);
+        int coinBonus = wasMiniBoss ? 65 : (wasElite ? 28 : 12);
+        game.player.inventory[ItemType::Gold] += coinBonus;
+        game.player.hasteTimer = 2.6f;
+        SpawnFloatingNumber(game, {killPos.x, killPos.y + 1.95f, killPos.z},
+                            TextFormat("+%dg HASTE!", coinBonus), GOLD, 1.12f, 1.05f);
     }
+
+    // Nighttide Risk/Reward: +50% Gold bounty for slaying foes under the Nighttide moon!
+    if (game.lighting.isNight)
+    {
+        int bonusGold = wasElite ? 45 : 14;
+        game.player.inventory[ItemType::Gold] += bonusGold;
+        SpawnFloatingNumber(game, {killPos.x, killPos.y + 1.65f, killPos.z},
+                            TextFormat("+%dg NIGHTTIDE", bonusGold), Color{195, 155, 255, 255}, 1.12f, 1.15f);
+    }
+
+    if (wasMiniBoss)
+    {
+        OnMiniBossDefeated(game, miniBossId, killPos);
+    }
+    else if (wasElite)
+    {
+        ShowToast(game, "ELITE CHAMPION EXECUTED! Ember Siphoned (+24 HP)!", 2.8f);
+    }
+}
+
+void DetonateOilBarrel(Game &game, Vector3 origin, int depth = 0)
+{
+    if (depth > 4)
+        return;
+
+    World &world = GetActiveZone(game).world;
+    constexpr float BLAST_RADIUS = 4.8f;
+
+    game.novaWaves.push_back({origin, 0.44f, 0.44f, BLAST_RADIUS, Color{255, 86, 28, 255}});
+    SpawnExplosionSparks(game, {origin.x, origin.y + 0.7f, origin.z}, 34, 2.6f, 8.2f, ORANGE);
+    SpawnWoodSplinters(game, {origin.x, origin.y + 0.6f, origin.z});
+    SpawnFloatingNumber(game, {origin.x, origin.y + 1.5f, origin.z}, "BOOM!", ORANGE, 1.5f, 1.15f);
+    AddCameraKick(game.camera, 2.6f, RandSpark(-1.4f, 1.4f));
+    game.screenAberration = fmaxf(game.screenAberration, 0.72f);
+    PlaySfx3D(game.audio, SfxId::Explosion, origin, game.camera.playerCamera, 0.98f);
+
+    // Blast all nearby enemies (deals 95 DMG + Burn + massive knockback!)
+    for (auto &enemy : world.enemies)
+    {
+        if (enemy.state == EnemyState::Dead)
+            continue;
+        float dist = Vector3Distance(enemy.position, origin);
+        if (dist <= BLAST_RADIUS)
+        {
+            float atten = 1.0f - Clamp(dist / BLAST_RADIUS, 0.0f, 1.0f) * 0.45f;
+            float dmg = 95.0f * atten;
+            bool wasElite = enemy.isElite;
+            bool wasMini = enemy.isMiniBoss;
+            int mbId = enemy.miniBossId;
+            EnemyType eType = enemy.type;
+            float actual = 0.0f;
+            if (DamageEnemy(enemy, dmg, -1, origin, 13.5f, true, true, &actual, true))
+            {
+                ApplyBurnToEnemy(enemy, 4.0f);
+                SpawnHitBurst(game, {enemy.position.x, enemy.position.y + 1.0f, enemy.position.z},
+                              {0.0f, 1.0f, 0.0f}, eType, true);
+                SpawnFloatingNumber(game, {enemy.position.x, enemy.position.y + 1.6f, enemy.position.z},
+                                    TextFormat("%.0f BLAST!", actual), ORANGE, 1.32f, 1.1f);
+                if (enemy.state == EnemyState::Dead)
+                {
+                    DropEnemyLoot(world.pickups, enemy, game.ngPlusLevel);
+                    OnEnemyKilled(game, enemy.position, wasElite, wasMini, mbId);
+                }
+            }
+        }
+    }
+
+    // Risk-reward: hurts player if standing right next to the barrel when it blows!
+    float pDist = Vector3Distance(game.player.position, origin);
+    if (pDist <= 3.1f)
+    {
+        if (DamagePlayer(game.player, 22.0f * (1.0f - pDist / 3.8f), origin) == DamageResult::Hit)
+            PlaySfx(game.audio, SfxId::PlayerHurt, 0.80f);
+    }
+
+    // Chain-detonate adjacent Explosive Oil Barrels!
+    std::vector<Vector3> chainPositions;
+    for (auto &bp : world.breakables)
+    {
+        if (bp.isBroken)
+            continue;
+        if (Vector3Distance(bp.position, origin) <= BLAST_RADIUS)
+        {
+            bp.isBroken = true;
+            if (bp.isExplosive)
+                chainPositions.push_back(bp.position);
+            else
+                SpawnWoodSplinters(game, {bp.position.x, bp.position.y + 0.45f, bp.position.z});
+        }
+    }
+    for (const auto &cp : chainPositions)
+        DetonateOilBarrel(game, cp, depth + 1);
 }
 
 bool TryRecoverDroppedGold(Game &game, float maxDist)
@@ -752,10 +1061,69 @@ void HandleWeaponAction(Game &game)
 
         if (game.weapon.activeType == WeaponType::EmberStaff)
         {
-            float dmg = GetWeaponDamage(game.weapon) * GetStaffDamageMultiplier(game.player);
-            SpawnProjectile(game.projectiles, ProjectileKind::Fireball, spawnOrigin, rayDir,
-                            dmg, GetWeaponKnockback(game.weapon), game.weapon.attackId);
-            AddCameraKick(game.camera, 1.6f, 0.0f);
+            if (game.weapon.isCastingNova)
+            {
+                // Alt-Fire EMBER NOVA: explosive 5.2m fiery shockwave pushing back surrounding foes!
+                Vector3 novaCenter = game.player.position;
+                constexpr float NOVA_R = 5.2f;
+                game.novaWaves.push_back({novaCenter, 0.42f, 0.42f, NOVA_R, ORANGE});
+                SpawnExplosionSparks(game, {novaCenter.x, novaCenter.y + 1.0f, novaCenter.z}, 30, 2.4f, 7.6f, ORANGE);
+                AddCameraKick(game.camera, 2.2f, 0.0f);
+                game.screenAberration = fmaxf(game.screenAberration, 0.48f);
+                PlaySfx(game.audio, SfxId::Explosion, 0.92f);
+
+                float novaDmg = 44.0f * GetStaffDamageMultiplier(game.player);
+                if (IsRelicEquipped(game.player, RelicId::CinderSigil))
+                    novaDmg *= 1.25f;
+
+                for (auto &enemy : world.enemies)
+                {
+                    if (enemy.state == EnemyState::Dead)
+                        continue;
+                    float dist = Vector3Distance(enemy.position, novaCenter);
+                    if (dist <= NOVA_R && HasLineOfSight(cam.position, enemy.position, world.obstacles))
+                    {
+                        bool wasElite = enemy.isElite;
+                        bool wasMini = enemy.isMiniBoss;
+                        int mbId = enemy.miniBossId;
+                        EnemyType eType = enemy.type;
+                        float actual = 0.0f;
+                        if (DamageEnemy(enemy, novaDmg, game.weapon.attackId, novaCenter, 14.5f, true, true, &actual, true))
+                        {
+                            Vector3 eMid = {enemy.position.x, enemy.position.y + enemy.height * 0.55f, enemy.position.z};
+                            SpawnHitBurst(game, eMid, Vector3Subtract(eMid, novaCenter), eType, true);
+                            SpawnFloatingNumber(game, eMid, TextFormat("%.0f NOVA!", actual), ORANGE, 1.25f, 1.0f);
+                            if (enemy.state == EnemyState::Dead)
+                            {
+                                DropEnemyLoot(world.pickups, enemy, game.ngPlusLevel);
+                                OnEnemyKilled(game, enemy.position, wasElite, wasMini, mbId);
+                            }
+                        }
+                    }
+                }
+
+                // Detonate any Explosive Oil Barrels caught inside Ember Nova!
+                std::vector<Vector3> barrelBlasts;
+                for (auto &bp : world.breakables)
+                {
+                    if (bp.isBroken || !bp.isExplosive)
+                        continue;
+                    if (Vector3Distance(bp.position, novaCenter) <= NOVA_R)
+                    {
+                        bp.isBroken = true;
+                        barrelBlasts.push_back(bp.position);
+                    }
+                }
+                for (const auto &bpos : barrelBlasts)
+                    DetonateOilBarrel(game, bpos, 0);
+            }
+            else
+            {
+                float dmg = GetWeaponDamage(game.weapon) * GetStaffDamageMultiplier(game.player);
+                SpawnProjectile(game.projectiles, ProjectileKind::Fireball, spawnOrigin, rayDir,
+                                dmg, GetWeaponKnockback(game.weapon), game.weapon.attackId);
+                AddCameraKick(game.camera, 1.6f, 0.0f);
+            }
         }
         return;
     }
@@ -807,7 +1175,8 @@ void HandleWeaponAction(Game &game)
             if (dist <= meleeRange && dist > 0.01f)
             {
                 Vector3 dir = Vector3Scale(toEnemy, 1.0f / dist);
-                if (Vector3DotProduct(dir, rayDir) >= 0.76f &&
+                float minDot = (game.weapon.currentAttack == SwordAttackType::CinderCleave) ? 0.52f : 0.76f;
+                if (Vector3DotProduct(dir, rayDir) >= minDot &&
                     HasLineOfSight(cam.position, enemy.position, world.obstacles))
                 {
                     hits.push_back({&enemy, dist, center});
@@ -836,15 +1205,23 @@ void HandleWeaponAction(Game &game)
 
         bool wasStaggered = (c.enemy->staggerTimer > 0.0f);
         bool wasElite = c.enemy->isElite;
+        bool wasMiniBoss = c.enemy->isMiniBoss;
+        int mbId = c.enemy->miniBossId;
         EnemyType hitType = c.enemy->type;
-        bool heavyOrBreak = wasStaggered ||
+        bool isCleave = (game.weapon.currentAttack == SwordAttackType::CinderCleave);
+        bool heavyOrBreak = wasStaggered || isCleave ||
                             (game.weapon.currentAttack == SwordAttackType::Thrust);
+
+        if (isCleave && IsRelicEquipped(game.player, RelicId::CinderSigil))
+            damage *= 1.25f;
+        if (wasStaggered && IsRelicEquipped(game.player, RelicId::CrimsonFang))
+            damage *= 1.45f;
 
         float actualDmg = 0.0f;
         bool wasGuarded = false;
         bool wasGuardBroken = false;
         if (DamageEnemy(*c.enemy, damage, game.weapon.attackId, game.player.position, knockbackForce,
-                        inFire, false, &actualDmg, heavyOrBreak, &wasGuarded, &wasGuardBroken))
+                        inFire, isCleave, &actualDmg, heavyOrBreak, &wasGuarded, &wasGuardBroken))
         {
             if (wasGuarded)
             {
@@ -895,21 +1272,49 @@ void HandleWeaponAction(Game &game)
             if (c.enemy->state == EnemyState::Dead)
             {
                 DropEnemyLoot(world.pickups, *c.enemy, game.ngPlusLevel);
-                OnEnemyKilled(game, c.enemy->position, wasElite);
+                OnEnemyKilled(game, c.enemy->position, wasElite, wasMiniBoss, mbId);
             }
             applied++;
         }
     }
 
-    // Smash breakable wooden crates & barrels for scattered Gold / Flasks!
+    // Strike Cursed Tide Anchors in Open World (melee or Fireball breaks them!)
+    if (applied == 0)
+    {
+        Vector3 anchorHitPos{};
+        int anchorRes = DamageTideAnchorRay(world, attackRay, meleeRange, baseDamage, anchorHitPos);
+        if (anchorRes == 2)
+        {
+            OnTideAnchorDestroyed(game, anchorHitPos);
+            return;
+        }
+        else if (anchorRes == 1)
+        {
+            SpawnExplosionSparks(game, anchorHitPos, 16, 1.8f, 5.2f, Color{195, 115, 255, 255});
+            SpawnFloatingNumber(game, anchorHitPos, TextFormat("%.0f", baseDamage), Color{210, 145, 255, 255}, 1.15f);
+            AddCameraKick(game.camera, 1.0f, RandSpark(-0.5f, 0.5f));
+            PlaySfx3D(game.audio, SfxId::HitWall, anchorHitPos, cam, 0.88f);
+            return;
+        }
+    }
+
+    // Smash breakable wooden crates & barrels (or detonate Explosive Oil Barrels!)
     if (applied == 0)
     {
         Vector3 cratePos{};
-        if (DamageBreakableRay(world, attackRay, meleeRange, cratePos, game.ngPlusLevel))
+        bool wasExplosive = false;
+        if (DamageBreakableRay(world, attackRay, meleeRange, cratePos, game.ngPlusLevel, &wasExplosive))
         {
-            SpawnWoodSplinters(game, cratePos);
-            AddCameraKick(game.camera, 0.9f, RandSpark(-0.5f, 0.5f));
-            PlaySfx3D(game.audio, SfxId::CrateBreak, cratePos, cam, 0.90f);
+            if (wasExplosive)
+            {
+                DetonateOilBarrel(game, {cratePos.x, cratePos.y - 0.45f, cratePos.z}, 0);
+            }
+            else
+            {
+                SpawnWoodSplinters(game, cratePos);
+                AddCameraKick(game.camera, 0.9f, RandSpark(-0.5f, 0.5f));
+                PlaySfx3D(game.audio, SfxId::CrateBreak, cratePos, cam, 0.90f);
+            }
             return;
         }
     }
@@ -937,7 +1342,7 @@ void HandleWeaponAction(Game &game)
         {
             game.lastHitPoint = wallHit.point;
             game.hitIndicatorTimer = 0.20f;
-            if (world.theme.styleId == 1)
+            if (!world.isModularDungeon && world.theme.styleId == 1)
             {
                 // Striking forest tree trunks sprays bark splinters instead of metal-on-stone sparks!
                 SpawnWoodSplinters(game, wallHit.point);
@@ -955,7 +1360,6 @@ void HandleWeaponAction(Game &game)
 void UpdateInteractHint(Game &game)
 {
     const World &world = GetActiveZone(game).world;
-    bool rainingOutdoors = world.theme.isOutdoor && (game.weather.type == WeatherType::Rain || game.weather.intensity > 0.35f);
 
     if (game.droppedGold.active && game.droppedGold.zoneIndex == game.currentZone &&
         Vector3Distance(game.droppedGold.position, game.player.position) <= 2.4f)
@@ -966,11 +1370,7 @@ void UpdateInteractHint(Game &game)
     {
         game.interactHint = InteractHint::StaffAltarClaim;
     }
-    else if (IsNearKeeperNpc(world, game.player.position))
-    {
-        game.interactHint = InteractHint::KeeperTalk;
-    }
-    else if (FindNearestClosedChest(world, game.player.position) != nullptr)
+    else if (FindNearestClosedChest(world, game.player.position, 2.4f, game.lighting.isNight) != nullptr)
     {
         game.interactHint = InteractHint::ChestCanOpen;
     }
@@ -978,20 +1378,14 @@ void UpdateInteractHint(Game &game)
     {
         game.interactHint = InteractHint::LoreTabletRead;
     }
-    else if (FindNearestUnlitBrazier(world, game.player.position) != nullptr)
+    else if (const Door *door = FindNearestClosedDoor(world, game.player.position); door != nullptr)
     {
-        if (rainingOutdoors)
-            game.interactHint = InteractHint::BrazierRainBlocked;
+        if (!door->isLocked)
+            game.interactHint = InteractHint::DoorCanOpenFree;
         else
-            game.interactHint = (GetItemCount(game.player, ItemType::Fuel) > 0)
-                                    ? InteractHint::BrazierCanLight
-                                    : InteractHint::BrazierNeedFuel;
-    }
-    else if (FindNearestClosedDoor(world, game.player.position) != nullptr)
-    {
-        game.interactHint = (GetItemCount(game.player, ItemType::Key) > 0)
-                                ? InteractHint::DoorCanOpen
-                                : InteractHint::DoorNeedKey;
+            game.interactHint = (GetItemCount(game.player, ItemType::Key) > 0)
+                                    ? InteractHint::DoorCanOpen
+                                    : InteractHint::DoorNeedKey;
     }
     else if (FindNearestPortal(world, game.player.position) != nullptr)
     {
@@ -1067,63 +1461,29 @@ void UpdateCodex(Game &game)
                                  static_cast<int>(LORE_ENTRY_COUNT);
     else if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S))
         game.codexSelectedLore = (game.codexSelectedLore + 1) % static_cast<int>(LORE_ENTRY_COUNT);
+
+    // Toggle-equip owned Relics (up to 2 active!) with keys [1]..[5]
+    static constexpr int RELIC_KEYS[RELIC_COUNT] = {KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE};
+    for (int i = 0; i < RELIC_COUNT; ++i)
+    {
+        if (IsKeyPressed(RELIC_KEYS[i]))
+        {
+            if (ToggleEquipRelic(game.player, i))
+            {
+                PlaySfx(game.audio, SfxId::Craft, 0.65f);
+                ShowToast(game, TextFormat("Relic Toggled: %s", GetRelicName(i)), 1.6f);
+            }
+            else
+            {
+                ShowToast(game, "Relic Locked — Defeat Mini-Bosses or find Secret Chests!", 1.8f);
+            }
+        }
+    }
 }
 
 void UpdatePaused(Game &game)
 {
-    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ONE))
-    {
-        DisableCursor();
-        PollInputEvents();
-        game.state = GameState::Playing;
-        return;
-    }
-
-    if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_LEFT))
-    {
-        game.mouseSensitivity = Clamp(game.mouseSensitivity - 0.0005f, 0.0010f, 0.0060f);
-        game.camera.mouseSensitivity = game.mouseSensitivity;
-        PlaySfx(game.audio, SfxId::Pickup, 0.35f);
-    }
-    else if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_RIGHT))
-    {
-        game.mouseSensitivity = Clamp(game.mouseSensitivity + 0.0005f, 0.0010f, 0.0060f);
-        game.camera.mouseSensitivity = game.mouseSensitivity;
-        PlaySfx(game.audio, SfxId::Pickup, 0.35f);
-    }
-    else if (IsKeyPressed(KEY_FOUR) || IsKeyPressed(KEY_MINUS))
-    {
-        SetAudioMasterVolume(game.audio, game.audio.masterVolume - 0.10f);
-        PlaySfx(game.audio, SfxId::Pickup, 0.45f);
-    }
-    else if (IsKeyPressed(KEY_FIVE) || IsKeyPressed(KEY_EQUAL))
-    {
-        SetAudioMasterVolume(game.audio, game.audio.masterVolume + 0.10f);
-        PlaySfx(game.audio, SfxId::Pickup, 0.45f);
-    }
-    else if (IsKeyPressed(KEY_SIX))
-    {
-        if (SaveGameState(game))
-        {
-            PlaySfx(game.audio, SfxId::Craft, 0.70f);
-            ShowToast(game, "Pilgrimage Saved!", 1.8f);
-        }
-    }
-    else if (IsKeyPressed(KEY_SEVEN))
-    {
-        EnableCursor();
-        game.state = GameState::Title;
-    }
-    else if (IsKeyPressed(KEY_EIGHT))
-    {
-        game.shouldQuit = true;
-    }
-    else if (IsKeyPressed(KEY_NINE) || IsKeyPressed(KEY_V))
-    {
-        game.visualMode = (game.visualMode + 1) % 3;
-        PlaySfx(game.audio, SfxId::Pickup, 0.45f);
-        ShowToast(game, TextFormat("Visual Style: %s", GetVisualModeName(game.visualMode)), 2.0f);
-    }
+    UpdatePauseMenuUI(game);
 }
 
 void UpdateGameAmbientAudio(Game &game, float dt)
@@ -1153,23 +1513,18 @@ void UpdateGameAmbientAudio(Game &game, float dt)
             nearestPortalDist = d;
     }
 
-    bool bossActive = false;
-    int bossPhase = 1;
-    if (game.currentZone == 3 && !game.bossDefeated)
+    bool guardianActive = false;
+    for (const auto &e : world.enemies)
     {
-        for (const auto &e : world.enemies)
+        if (e.isMiniBoss && e.state != EnemyState::Dead && e.state != EnemyState::Idle)
         {
-            if (e.type == EnemyType::Boss && e.state != EnemyState::Dead && e.state != EnemyState::Idle)
-            {
-                bossActive = true;
-                bossPhase = e.bossPhase;
-                break;
-            }
+            guardianActive = true;
+            break;
         }
     }
 
     UpdateAmbientAudio(game.audio, true, world.theme.isOutdoor, game.weather.intensity,
-                       nearestBrazierDist, bossActive, bossPhase, dt, nearestPortalDist);
+                       nearestBrazierDist, guardianActive, 1, dt, nearestPortalDist);
 }
 
 void UpdatePlaying(Game &game, float dt)
@@ -1199,7 +1554,10 @@ void UpdatePlaying(Game &game, float dt)
     UpdateGameCamera(game.camera, GetPlayerEyePosition(game.player), dt);
     UpdateSparks(game.sparks, world, dt);
     UpdateSlashArcs(game.slashArcs, dt);
+    UpdateNovaWaves(game.novaWaves, dt);
     UpdateFloatingNumbers(game.floatingNumbers, dt);
+    if (game.emberNovaCooldown > 0.0f)
+        game.emberNovaCooldown = fmaxf(0.0f, game.emberNovaCooldown - dt);
 
     if (game.zoneBannerTimer > 0.0f)
         game.zoneBannerTimer = fmaxf(0.0f, game.zoneBannerTimer - dt);
@@ -1250,6 +1608,9 @@ void UpdatePlaying(Game &game, float dt)
         game.player.isBlocking = false;
         SetWeaponBlocking(game.weapon, false);
         SetWeaponAiming(game.weapon, false);
+        game.menuSelectedIdx = 0;
+        game.menuPanel = 0;
+        game.menuDraggingSlider = 0;
         EnableCursor();
         game.state = GameState::Paused;
         return;
@@ -1257,9 +1618,23 @@ void UpdatePlaying(Game &game, float dt)
     if (IsKeyPressed(KEY_TAB))
     {
         game.player.isBlocking = false;
+        game.swordCharging = false;
+        game.weapon.chargeRatio = 0.0f;
         SetWeaponBlocking(game.weapon, false);
         SetWeaponAiming(game.weapon, false);
+        PlaySfx(game.audio, SfxId::PageTurn, 0.72f);
         game.state = GameState::Codex;
+        return;
+    }
+    if (IsKeyPressed(KEY_M))
+    {
+        game.player.isBlocking = false;
+        game.swordCharging = false;
+        game.weapon.chargeRatio = 0.0f;
+        SetWeaponBlocking(game.weapon, false);
+        SetWeaponAiming(game.weapon, false);
+        PlaySfx(game.audio, SfxId::PageTurn, 0.72f);
+        game.state = GameState::FullMap;
         return;
     }
 
@@ -1278,6 +1653,38 @@ void UpdatePlaying(Game &game, float dt)
             return;
         }
         ShowToast(game, "Stand near a lit Brazier to Craft!", 2.0f);
+    }
+
+    // Rest at Lit Brazier [B]: Full HP/MP + Refill Flasks + Checkpoint (Souls-style enemy reset!)
+    if (IsKeyPressed(KEY_B))
+    {
+        if (game.playerInFirelight)
+        {
+            game.player.health = game.player.maxHealth;
+            game.player.mana = game.player.maxMana;
+            if (game.player.inventory[ItemType::HealthPotion] < 2)
+                game.player.inventory[ItemType::HealthPotion] = 2;
+            if (game.player.inventory[ItemType::ManaPotion] < 1)
+                game.player.inventory[ItemType::ManaPotion] = 1;
+            world.hasRestBrazier = true;
+            world.lastRestBrazierPos = game.player.position;
+            RespawnZoneEnemies(world, game.ngPlusLevel);
+            if (game.bossDefeated)
+            {
+                world.enemies.erase(
+                    std::remove_if(world.enemies.begin(), world.enemies.end(),
+                                   [](const Enemy &e) { return e.type == EnemyType::Boss; }),
+                    world.enemies.end());
+            }
+            game.fadeBlack = 0.72f;
+            PlaySfx(game.audio, SfxId::BrazierLight, 0.90f);
+            SaveGameState(game);
+            ShowToast(game, "Rested by the Brazier — HP/MP Restored, Flasks Refilled & Checkpoint Set!", 2.8f);
+        }
+        else
+        {
+            ShowToast(game, "Stand near a lit Brazier to Rest [B]!", 1.8f);
+        }
     }
 
     // Story-driven 2-weapon switching: [1] Ashen Longsword, [2] Sacred Ember Staff (once discovered!)
@@ -1315,7 +1722,7 @@ void UpdatePlaying(Game &game, float dt)
         }
     }
 
-    // RMB: Block/Parry for melee weapons, Aim Zoom for Crossbow
+    // RMB: Block/Parry for Ashen Longsword; EMBER NOVA alt-fire for Ember Staff!
     if (!triggeredRiposte)
     {
         if (IsMeleeWeapon(game.weapon))
@@ -1325,8 +1732,16 @@ void UpdatePlaying(Game &game, float dt)
             bool wasBlocking = game.player.isBlocking;
             SetWeaponBlocking(game.weapon, wantBlock);
             game.player.isBlocking = (game.weapon.state == WeaponState::Blocking);
+            if (game.player.isBlocking)
+            {
+                game.swordCharging = false;
+                game.weapon.chargeRatio = 0.0f;
+            }
             if (!wasBlocking && game.player.isBlocking)
-                game.player.parryTimer = PARRY_WINDOW_SEC;
+            {
+                float win = PARRY_WINDOW_SEC * (IsRelicEquipped(game.player, RelicId::WardensCrest) ? 1.25f : 1.0f);
+                game.player.parryTimer = win;
+            }
             else if (!game.player.isBlocking)
                 game.player.parryTimer = 0.0f;
         }
@@ -1335,7 +1750,21 @@ void UpdatePlaying(Game &game, float dt)
             SetWeaponBlocking(game.weapon, false);
             game.player.isBlocking = false;
             game.player.parryTimer = 0.0f;
-            SetWeaponAiming(game.weapon, IsMouseButtonDown(MOUSE_BUTTON_RIGHT));
+            SetWeaponAiming(game.weapon, false);
+
+            if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && game.weapon.state == WeaponState::Idle &&
+                game.emberNovaCooldown <= 0.0f)
+            {
+                if (!ConsumeMana(game.player, EMBER_NOVA_MANA_COST))
+                {
+                    ShowToast(game, "Need 28 Mana for Ember Nova! Drink Mana Flask [J]", 1.8f);
+                }
+                else if (StartStaffEmberNova(game.weapon))
+                {
+                    game.emberNovaCooldown = 1.40f;
+                    PlaySfx(game.audio, SfxId::FireballCast, 0.92f);
+                }
+            }
         }
     }
 
@@ -1359,21 +1788,70 @@ void UpdatePlaying(Game &game, float dt)
     bool jumpPressed = IsKeyPressed(KEY_SPACE);
     bool sprintHeld = IsKeyDown(KEY_LEFT_SHIFT) && !game.weapon.isAiming;
 
-    // Quickstep Dodge [Q] or [L-Alt] (0.26s i-frames + snappy directional camera roll)
+    // Quickstep Dodge [Q] or [L-Alt] (0.26s i-frames + snappy directional camera roll + Ash-Step Ring blast!)
     if (IsKeyPressed(KEY_Q) || IsKeyPressed(KEY_LEFT_ALT))
     {
+        Vector3 departPos = game.player.position;
         if (TryStartPlayerDodge(game.player, moveDir, forward))
         {
             SetWeaponBlocking(game.weapon, false);
+            game.swordCharging = false;
+            game.weapon.chargeRatio = 0.0f;
             float sideDot = Vector3DotProduct(game.player.dodgeDir, right);
             float roll = (fabsf(sideDot) > 0.25f) ? (-sideDot * 4.5f) : 0.0f;
             AddCameraKick(game.camera, -1.2f, roll);
             PlaySfx(game.audio, SfxId::Dodge, 0.72f);
+
+            // Ash-Step Ring Relic: leave an explosive fiery ember shockwave at your departure point!
+            if (IsRelicEquipped(game.player, RelicId::AshStepRing))
+            {
+                constexpr float ASH_R = 3.6f;
+                game.novaWaves.push_back({departPos, 0.36f, 0.36f, ASH_R, Color{255, 118, 36, 255}});
+                SpawnExplosionSparks(game, {departPos.x, departPos.y + 0.6f, departPos.z}, 20, 1.8f, 5.8f, ORANGE);
+                PlaySfx3D(game.audio, SfxId::Explosion, departPos, game.camera.playerCamera, 0.76f);
+                for (auto &enemy : world.enemies)
+                {
+                    if (enemy.state == EnemyState::Dead)
+                        continue;
+                    if (Vector3Distance(enemy.position, departPos) <= ASH_R)
+                    {
+                        bool wasElite = enemy.isElite;
+                        bool wasMini = enemy.isMiniBoss;
+                        int mbId = enemy.miniBossId;
+                        float actual = 0.0f;
+                        if (DamageEnemy(enemy, 32.0f, -1, departPos, 7.5f, true, true, &actual, true))
+                        {
+                            SpawnFloatingNumber(game, {enemy.position.x, enemy.position.y + 1.4f, enemy.position.z},
+                                                TextFormat("%.0f ASH!", actual), ORANGE, 1.15f);
+                            if (enemy.state == EnemyState::Dead)
+                            {
+                                DropEnemyLoot(world.pickups, enemy, game.ngPlusLevel);
+                                OnEnemyKilled(game, enemy.position, wasElite, wasMini, mbId);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
-    float groundY = GetWorldGroundHeight(world, game.player.position.x, game.player.position.z);
-    UpdatePlayer(game.player, moveDir, jumpPressed, sprintHeld, dt, world.obstacles, groundY);
+    float supportY = GetWorldSupportHeight(world, game.player.position.x, game.player.position.z,
+                                           game.player.position.y, 0.28f);
+    UpdatePlayer(game.player, moveDir, jumpPressed, sprintHeld, dt, world.obstacles, supportY);
+
+    // Keep player smoothly inside the Open-World island shoreline
+    if (world.isOpenWorld)
+    {
+        float rSq = game.player.position.x * game.player.position.x +
+                    game.player.position.z * game.player.position.z;
+        constexpr float maxIslandR = 82.0f;
+        if (rSq > maxIslandR * maxIslandR)
+        {
+            float r = sqrtf(rSq);
+            game.player.position.x = (game.player.position.x / r) * maxIslandR;
+            game.player.position.z = (game.player.position.z / r) * maxIslandR;
+        }
+    }
 
     // Interactive Dungeon Puzzles (Pushable Crates & Floor Pressure Switches)
     PuzzleUpdateResult puzzleRes = UpdateWorldPuzzles(world, game.player, dt);
@@ -1389,28 +1867,71 @@ void UpdatePlaying(Game &game, float dt)
         ShowToast(game, "ANCIENT MECHANISM UNLOCKED! A Relic Chest materialized nearby!", 3.2f);
     }
 
-    // LMB attack / cast
-    if (!triggeredRiposte && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !game.player.isBlocking &&
-        game.weapon.state == WeaponState::Idle)
+    // LMB attack / Charged Cinder Cleave (hold LMB on Ashen Longsword) / Fireball Cast
+    if (!triggeredRiposte && !game.player.isBlocking)
     {
         if (game.weapon.activeType == WeaponType::EmberStaff)
         {
-            if (!ConsumeMana(game.player, FIREBALL_MANA_COST))
+            game.swordCharging = false;
+            game.weapon.chargeRatio = 0.0f;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && game.weapon.state == WeaponState::Idle)
             {
-                ShowToast(game, "Not enough Mana! Drink Mana Flask [J]", 1.8f);
-            }
-            else if (StartWeaponSwing(game.weapon))
-            {
-                PlaySfx(game.audio, SfxId::FireballCast, 0.82f);
+                if (!ConsumeMana(game.player, FIREBALL_MANA_COST))
+                {
+                    ShowToast(game, "Not enough Mana! Drink Mana Flask [J]", 1.8f);
+                }
+                else if (StartWeaponSwing(game.weapon))
+                {
+                    PlaySfx(game.audio, SfxId::FireballCast, 0.82f);
+                }
             }
         }
-        else if (StartWeaponSwing(game.weapon))
+        else if (game.weapon.state == WeaponState::Idle)
         {
-            SfxId swingSfx = (game.weapon.currentAttack == SwordAttackType::Thrust)
-                                 ? SfxId::SwingThrust
-                                 : SfxId::SwingLight;
-            PlaySfx(game.audio, swingSfx, 0.72f);
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                game.swordCharging = true;
+                game.swordChargeHold = 0.0f;
+                game.weapon.chargeRatio = 0.0f;
+            }
+            if (game.swordCharging)
+            {
+                if (IsMouseButtonDown(MOUSE_BUTTON_LEFT))
+                {
+                    game.swordChargeHold += dt;
+                    game.weapon.chargeRatio = Clamp((game.swordChargeHold - 0.14f) / 0.34f, 0.0f, 1.0f);
+                }
+                else
+                {
+                    // Release LMB: full charge unleashes blazing Cinder Cleave, quick tap performs combo slash!
+                    bool doCleave = (game.weapon.chargeRatio >= 0.72f);
+                    game.swordCharging = false;
+                    game.swordChargeHold = 0.0f;
+                    game.weapon.chargeRatio = 0.0f;
+                    if (doCleave && StartWeaponChargedCleave(game.weapon))
+                    {
+                        PlaySfx(game.audio, SfxId::SwingThrust, 0.92f);
+                    }
+                    else if (StartWeaponSwing(game.weapon))
+                    {
+                        SfxId swingSfx = (game.weapon.currentAttack == SwordAttackType::Thrust)
+                                             ? SfxId::SwingThrust
+                                             : SfxId::SwingLight;
+                        PlaySfx(game.audio, swingSfx, 0.72f);
+                    }
+                }
+            }
         }
+        else
+        {
+            game.swordCharging = false;
+            game.weapon.chargeRatio = 0.0f;
+        }
+    }
+    else
+    {
+        game.swordCharging = false;
+        game.weapon.chargeRatio = 0.0f;
     }
 
     bool isMoving = game.player.isGrounded &&
@@ -1462,6 +1983,21 @@ void UpdatePlaying(Game &game, float dt)
     UpdateAtmosphere(game.clock, game.weather, game.player.position, world.theme.isOutdoor, dt);
     game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, world.theme.skyColor, world.theme.isOutdoor);
 
+    // Rising Nighttide Ocean: surges up gently during Nighttide and recedes at Dawn!
+    float targetWater = game.lighting.isNight ? 0.28f : -0.35f;
+    game.waterLevel = Lerp(game.waterLevel, targetWater, Clamp(dt * 0.55f, 0.0f, 1.0f));
+
+    // Open-World seamless region arrival banner when crossing between landmarks
+    if (world.isOpenWorld)
+    {
+        const char *reg = GetOpenWorldRegionName(game.player.position);
+        if (game.currentRegionName != reg)
+        {
+            game.currentRegionName = reg;
+            game.zoneBannerTimer = 3.1f;
+        }
+    }
+
     for (auto &z : game.zones)
     {
         if (z.initialized)
@@ -1473,11 +2009,12 @@ void UpdatePlaying(Game &game, float dt)
 
     bool rainingOutdoors = world.theme.isOutdoor && (game.weather.type == WeatherType::Rain || game.weather.intensity > 0.35f);
     ProjectileEvents projEvents = UpdateProjectiles(game.projectiles, world, game.player,
-                                                    game.lighting.isNight, rainingOutdoors, dt);
+                                                    game.lighting.isNight, rainingOutdoors, dt,
+                                                    CountRemainingGlobalTideAnchors(game));
     if (projEvents.fireballBurst)
     {
         SpawnExplosionSparks(game, projEvents.eventPos, 18, 2.0f, 6.2f, ORANGE);
-        PlaySfx3D(game.audio, SfxId::BrazierLight, projEvents.eventPos, game.camera.playerCamera, 0.90f);
+        PlaySfx3D(game.audio, SfxId::Explosion, projEvents.eventPos, game.camera.playerCamera, 0.88f);
         Vector3 cratePos{};
         if (DamageBreakableRadius(world, projEvents.eventPos, 3.0f, cratePos, game.ngPlusLevel))
         {
@@ -1506,6 +2043,20 @@ void UpdatePlaying(Game &game, float dt)
         PlaySfx3D(game.audio, SfxId::SecretReveal, projEvents.secretPos, game.camera.playerCamera, 0.95f);
         ShowToast(game, "SECRET WALL SHATTERED! Hidden Chest Revealed!", 2.8f);
     }
+    if (projEvents.anchorDestroyed)
+    {
+        OnTideAnchorDestroyed(game, projEvents.anchorPos);
+    }
+    else if (projEvents.anchorHit)
+    {
+        SpawnExplosionSparks(game, projEvents.anchorPos, 18, 2.0f, 5.5f, Color{200, 120, 255, 255});
+        SpawnFloatingNumber(game, projEvents.anchorPos, "ANCHOR HIT!", Color{215, 145, 255, 255}, 1.15f);
+        PlaySfx3D(game.audio, SfxId::HitWall, projEvents.anchorPos, game.camera.playerCamera, 0.85f);
+    }
+    if (projEvents.barrelDetonated)
+    {
+        DetonateOilBarrel(game, projEvents.barrelPos, 0);
+    }
     if (projEvents.hitEnemy)
     {
         game.hitIndicatorTimer = 0.28f;
@@ -1529,7 +2080,7 @@ void UpdatePlaying(Game &game, float dt)
             }
 
             if (eh.killed)
-                OnEnemyKilled(game, eh.pos, eh.wasElite);
+                OnEnemyKilled(game, eh.pos, eh.wasElite, eh.wasMiniBoss, eh.miniBossId);
         }
         PlaySfx3D(game.audio, anyCrit ? SfxId::CritHit : SfxId::HitFlesh,
                   projEvents.eventPos, game.camera.playerCamera, 0.90f);
@@ -1546,6 +2097,13 @@ void UpdatePlaying(Game &game, float dt)
         SpawnSteelSparks(game, true);
         game.hitStopTimer = 0.06f;
         PlaySfx3D(game.audio, SfxId::Parry, projEvents.eventPos, game.camera.playerCamera, 0.95f);
+        ShowToast(game, "SPELL PARRY — DARK ORB REFLECTED!", 1.8f);
+        if (IsRelicEquipped(game.player, RelicId::CrimsonFang))
+        {
+            HealPlayer(game.player, 18.0f);
+            RestoreMana(game.player, 20.0f);
+            SpawnFloatingNumber(game, {projEvents.eventPos.x, 1.6f, projEvents.eventPos.z}, "+18 HP FANG!", GOLD, 1.15f);
+        }
     }
     else if (projEvents.playerBlocked)
     {
@@ -1560,7 +2118,7 @@ void UpdatePlaying(Game &game, float dt)
         PlaySfx(game.audio, SfxId::PlayerHurt, 0.85f);
     }
 
-    // Update dungeon floor Spike Traps (damages careless players AND enemies lured across!)
+    // Update dungeon floor Spike Traps & Molten Lava Pits!
     TrapUpdateResult trapRes = UpdateSpikeTraps(world, game.player, dt);
     if (trapRes.playerHit)
     {
@@ -1571,23 +2129,47 @@ void UpdatePlaying(Game &game, float dt)
     if (trapRes.enemyKilled)
         OnEnemyKilled(game, trapRes.killPos, trapRes.enemyWasElite);
 
-    // Cinematic Boss Intro Cutscene when player first spots Warden of the Tide
-    if (!game.bossIntroSpoken && game.currentZone == 3)
+    if (world.lavaDamageCooldown > 0.0f)
+        world.lavaDamageCooldown = fmaxf(0.0f, world.lavaDamageCooldown - dt);
+    if (world.isModularDungeon && world.lavaDamageCooldown <= 0.0f && IsPointInLava(world, game.player.position))
     {
-        for (const auto &e : world.enemies)
+        world.lavaDamageCooldown = 0.50f;
+        if (DamagePlayer(game.player, 14.0f, game.player.position) == DamageResult::Hit)
         {
-            if (e.type == EnemyType::Boss && e.state != EnemyState::Dead &&
-                Vector3Distance(e.position, game.player.position) <= 18.0f &&
-                HasLineOfSight(e.position, game.player.position, world.obstacles))
+            SpawnExplosionSparks(game, {game.player.position.x, 0.2f, game.player.position.z}, 12, 1.5f, 4.2f, ORANGE);
+            AddCameraKick(game.camera, -1.6f, RandSpark(-1.5f, 1.5f));
+            PlaySfx(game.audio, SfxId::PlayerHurt, 0.85f);
+            ShowToast(game, "SCORCHED BY MOLTEN LAVA!", 1.3f);
+        }
+    }
+
+    // Molten Lava Pits also scorch & ignite enemies lured or blasted onto them!
+    game.enemyLavaTickTimer -= dt;
+    if (world.isModularDungeon && game.enemyLavaTickTimer <= 0.0f)
+    {
+        game.enemyLavaTickTimer = 0.50f;
+        for (auto &enemy : world.enemies)
+        {
+            if (enemy.state == EnemyState::Dead || enemy.type == EnemyType::Boss)
+                continue;
+            if (IsPointInLava(world, enemy.position))
             {
-                game.bossIntroSpoken = true;
-                game.bossCutsceneTimer = 2.6f;
-                game.bossCutsceneTarget = {e.position.x, e.position.y + 1.85f, e.position.z};
-                game.player.isBlocking = false;
-                SetWeaponBlocking(game.weapon, false);
-                PlaySfx(game.audio, SfxId::BossRoar, 0.90f, 0.02f);
-                ShowDialogue(game, "Ser Aldric, Warden of the Tide: \"Another moth drawn to dead ash... The Tide claims all flame.\"", 5.2f);
-                break;
+                bool wasElite = enemy.isElite;
+                bool wasMini = enemy.isMiniBoss;
+                int mbId = enemy.miniBossId;
+                float actual = 0.0f;
+                if (DamageEnemy(enemy, 24.0f, -1, enemy.position, 1.2f, true, true, &actual))
+                {
+                    ApplyBurnToEnemy(enemy, 3.0f);
+                    SpawnExplosionSparks(game, {enemy.position.x, 0.35f, enemy.position.z}, 6, 1.0f, 3.2f, ORANGE);
+                    SpawnFloatingNumber(game, {enemy.position.x, enemy.position.y + 1.4f, enemy.position.z},
+                                        TextFormat("%.0f LAVA", actual), ORANGE, 1.0f);
+                    if (enemy.state == EnemyState::Dead)
+                    {
+                        DropEnemyLoot(world.pickups, enemy, game.ngPlusLevel);
+                        OnEnemyKilled(game, enemy.position, wasElite, wasMini, mbId);
+                    }
+                }
             }
         }
     }
@@ -1604,15 +2186,27 @@ void UpdatePlaying(Game &game, float dt)
                                                   world.obstacles, world.navGrid,
                                                   game.lighting.isNight, game.ngPlusLevel,
                                                   &enemyFireLights);
-    // Keep outdoor enemies walking smoothly up & down rolling 3D hills
-    if (world.theme.isOutdoor)
+    // Keep enemies smoothly following outdoor hills, 3D staircases, and 2nd-floor platforms!
+    for (auto &e : world.enemies)
     {
-        for (auto &e : world.enemies)
-            e.position.y = GetWorldGroundHeight(world, e.position.x, e.position.z);
+        float targetY = GetWorldSupportHeight(world, e.position.x, e.position.z, e.position.y, e.radius);
+        if (targetY < e.position.y)
+            e.position.y = fmaxf(targetY, e.position.y - 7.5f * dt); // Smooth gravity fall off ledges
+        else
+            e.position.y = targetY;
     }
     if (enemyEvents.enemyAggroed)
     {
         PlaySfx3D(game.audio, SfxId::EnemyAlert, enemyEvents.aggroPos, game.camera.playerCamera, 0.72f);
+    }
+    if (enemyEvents.unblockableTelegraph)
+    {
+        PlaySfx3D(game.audio, SfxId::BossRoar, enemyEvents.eventPos, game.camera.playerCamera, 0.62f, 0.14f);
+    }
+    if (enemyEvents.burnKilled)
+    {
+        OnEnemyKilled(game, enemyEvents.burnKillPos, enemyEvents.miniBossDefeated,
+                      enemyEvents.miniBossDefeated, enemyEvents.defeatedMiniBossId);
     }
     if (enemyEvents.wraithBlinked)
     {
@@ -1628,22 +2222,6 @@ void UpdatePlaying(Game &game, float dt)
                         shot.damage, 4.0f, 0, true);
         PlaySfx3D(game.audio, SfxId::FireballCast, shot.origin, game.camera.playerCamera, 0.72f);
     }
-    if (enemyEvents.bossPhaseTriggered)
-    {
-        AddCameraKick(game.camera, 2.8f, 0.0f);
-        game.screenAberration = 1.0f;
-        PlaySfx(game.audio, SfxId::BossRoar, 0.95f, 0.02f);
-        ShowToast(game, "WARDEN OF THE TIDE ENRAGES — PHASE II!", 3.2f);
-        ShowDialogue(game, "Warden of the Tide: \"ENOUGH! Let the black waters drown your ember!\"", 4.8f);
-    }
-    if (enemyEvents.bossDefeated && !game.bossDefeated)
-    {
-        game.bossDefeated = true;
-        PlaySfx(game.audio, SfxId::ChestOpen, 0.95f);
-        SaveGameState(game);
-        game.state = GameState::Victory;
-        return;
-    }
     if (enemyEvents.playerDodged)
     {
         SpawnFloatingNumber(game, {enemyEvents.eventPos.x, 1.65f, enemyEvents.eventPos.z}, "EVADED!", SKYBLUE, 1.15f);
@@ -1657,6 +2235,12 @@ void UpdatePlaying(Game &game, float dt)
         game.hitStopTimer = 0.075f;
         game.riposteWindowTimer = RIPOSTE_WINDOW_SEC;
         PlaySfx3D(game.audio, SfxId::Parry, enemyEvents.eventPos, game.camera.playerCamera, 0.95f);
+        if (IsRelicEquipped(game.player, RelicId::CrimsonFang))
+        {
+            HealPlayer(game.player, 18.0f);
+            RestoreMana(game.player, 20.0f);
+            SpawnFloatingNumber(game, {enemyEvents.eventPos.x, 1.75f, enemyEvents.eventPos.z}, "+18 HP FANG!", GOLD, 1.15f);
+        }
     }
     else if (enemyEvents.playerBlocked)
     {
@@ -1717,21 +2301,35 @@ void UpdatePlaying(Game &game, float dt)
             SaveGameState(game);
             ShowToast(game, "RELIC CLAIMED: EMBER STAFF [2] — Wield Fire against the Nighttide!", 3.6f);
         }
-        else if (IsNearKeeperNpc(world, game.player.position))
+        else if (const Chest *targetChest = FindNearestClosedChest(world, game.player.position, 2.4f, game.lighting.isNight);
+                 targetChest != nullptr)
         {
-            PlaySfx(game.audio, SfxId::Pickup, 0.65f);
-            game.player.isBlocking = false;
-            SetWeaponBlocking(game.weapon, false);
-            SetWeaponAiming(game.weapon, false);
-            game.state = GameState::NpcDialogue;
-            return;
-        }
-        else if (TryOpenNearestChest(world, game.player, chestPos, chestGold))
-        {
-            SpawnExplosionSparks(game, {chestPos.x, 0.65f, chestPos.z}, 22, 1.8f, 5.2f, GOLD);
-            SpawnFloatingNumber(game, {chestPos.x, 1.1f, chestPos.z}, TextFormat("+%d GOLD", chestGold), GOLD, 1.3f, 1.1f);
-            PlaySfx3D(game.audio, SfxId::ChestOpen, chestPos, game.camera.playerCamera, 0.92f);
-            ShowToast(game, TextFormat("Treasure Claimed: +%d Gold & Supplies!", chestGold), 2.4f);
+            bool wasSpecialChest = targetChest->isSecret || targetChest->isNightOnly;
+            if (TryOpenNearestChest(world, game.player, chestPos, chestGold, 2.4f, game.lighting.isNight))
+            {
+                if (IsRelicEquipped(game.player, RelicId::GoldDrinker))
+                {
+                    int extra = static_cast<int>(roundf(static_cast<float>(chestGold) * 0.35f));
+                    game.player.inventory[ItemType::Gold] += extra;
+                    chestGold += extra;
+                }
+                SpawnExplosionSparks(game, {chestPos.x, chestPos.y + 0.65f, chestPos.z}, 22, 1.8f, 5.2f, GOLD);
+                SpawnFloatingNumber(game, {chestPos.x, chestPos.y + 1.1f, chestPos.z}, TextFormat("+%d GOLD", chestGold), GOLD, 1.3f, 1.1f);
+                PlaySfx3D(game.audio, SfxId::ChestOpen, chestPos, game.camera.playerCamera, 0.92f);
+
+                int relicUnlocked = wasSpecialChest ? GrantNextUnownedRelic(game.player) : -1;
+                if (relicUnlocked >= 0)
+                {
+                    PlaySfx(game.audio, SfxId::SecretReveal, 0.92f);
+                    SpawnFloatingNumber(game, {chestPos.x, chestPos.y + 1.75f, chestPos.z},
+                                        TextFormat("RELIC: %s!", GetRelicName(relicUnlocked)), GOLD, 1.45f, 1.6f);
+                    ShowToast(game, TextFormat("ANCIENT RELIC CLAIMED: %s [Tab] (+%d Gold)!", GetRelicName(relicUnlocked), chestGold), 4.2f);
+                }
+                else
+                {
+                    ShowToast(game, TextFormat("Treasure Claimed: +%d Gold & Supplies!", chestGold), 2.4f);
+                }
+            }
         }
         else if (int loreId = TryReadNearestLoreTablet(world, game.player.position, firstLoreRead); loreId >= 0)
         {
@@ -1740,31 +2338,52 @@ void UpdatePlaying(Game &game, float dt)
                 game.loreDiscovered[static_cast<size_t>(loreId)] = true;
             if (firstLoreRead)
                 game.player.inventory[ItemType::Gold] += 15;
-            PlaySfx(game.audio, SfxId::Pickup, 0.70f);
+            PlaySfx(game.audio, SfxId::PageTurn, 0.78f);
             game.player.isBlocking = false;
             SetWeaponBlocking(game.weapon, false);
             SetWeaponAiming(game.weapon, false);
             game.state = GameState::ReadingLore;
             return;
         }
-        else if (const Brazier *brazier = FindNearestUnlitBrazier(world, game.player.position);
-                 brazier != nullptr && TryLightNearestBrazier(world, game.player, rainingOutdoors))
+        else if (const Door *closedDoor = FindNearestClosedDoor(world, game.player.position);
+                 closedDoor != nullptr)
         {
-            PlaySfx3D(game.audio, SfxId::BrazierLight, brazier->position, game.camera.playerCamera, 0.90f);
-            RevealMinimapAround(world, brazier->position, brazier->lightRadius + 2.5f);
-            SaveGameState(game);
-            ShowToast(game, "Brazier Kindled - Progress Auto-Saved.", 2.2f);
-        }
-        else if (TryOpenNearestDoor(world, game.player))
-        {
-            PlaySfx(game.audio, SfxId::Unlock, 0.85f);
-            PlaySfx(game.audio, SfxId::DoorOpen, 0.75f);
+            bool wasLocked = closedDoor->isLocked;
+            Vector3 doorPos = closedDoor->position;
+            if (TryOpenNearestDoor(world, game.player))
+            {
+                if (wasLocked)
+                    PlaySfx(game.audio, SfxId::Unlock, 0.85f);
+                PlaySfx3D(game.audio, SfxId::DoorOpen, doorPos, game.camera.playerCamera, 0.88f);
+                AddCameraKick(game.camera, 0.5f, 0.0f);
+
+                // Door Breach Tension: enemies lurking just behind the door hear it swing open and charge!
+                bool alerted = false;
+                for (auto &enemy : world.enemies)
+                {
+                    if (enemy.state == EnemyState::Idle && enemy.type != EnemyType::Boss &&
+                        Vector3Distance(enemy.position, doorPos) <= 10.5f)
+                    {
+                        enemy.state = EnemyState::Chase;
+                        enemy.lastKnownPlayerPos = game.player.position;
+                        enemy.hasLastKnownPos = true;
+                        alerted = true;
+                    }
+                }
+                if (alerted)
+                    PlaySfx3D(game.audio, SfxId::EnemyAlert, doorPos, game.camera.playerCamera, 0.78f);
+            }
+            else if (wasLocked)
+            {
+                PlaySfx3D(game.audio, SfxId::LockedDoor, doorPos, game.camera.playerCamera, 0.85f);
+                ShowToast(game, "Locked Iron Door — Find a Brass Key!", 1.8f);
+            }
         }
         else if (const Portal *portal = FindNearestPortal(world, game.player.position))
         {
             if (portal->targetZone >= 0 && portal->targetZone < static_cast<int>(game.zones.size()))
             {
-                PlaySfx(game.audio, SfxId::DoorOpen, 0.65f);
+                PlaySfx(game.audio, SfxId::WraithBlink, 0.80f);
                 EnterZone(game, portal->targetZone, portal->isReturn);
                 const ZoneTheme &newTheme = GetActiveZone(game).world.theme;
                 game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, newTheme.skyColor, newTheme.isOutdoor);
@@ -1837,8 +2456,20 @@ void EnsureZoneInitialized(Game &game, int zoneIndex)
         return;
 
     zone.spawnPos = {0.0f, 0.0f, 0.0f};
-    if (!LoadDungeonFromImage(zone.world, cfg.mapPath, zone.spawnPos, zoneIndex, game.ngPlusLevel))
-        InitWorld(zone.world);
+    if (!LoadMaroonedDungeon(zone.world, cfg.mapPath, zone.spawnPos, zoneIndex, game.ngPlusLevel))
+    {
+        if (!LoadDungeonFromImage(zone.world, cfg.mapPath, zone.spawnPos, zoneIndex, game.ngPlusLevel))
+            InitWorld(zone.world);
+    }
+
+    if (zoneIndex >= 0 && zoneIndex < 3 && game.tideAnchorsBroken[static_cast<size_t>(zoneIndex)])
+    {
+        for (auto &ta : zone.world.tideAnchors)
+        {
+            ta.destroyed = true;
+            ta.hp = 0.0f;
+        }
+    }
 
     for (auto &tab : zone.world.loreTablets)
     {
@@ -1860,8 +2491,7 @@ void ResetGame(Game &game)
 {
     game.zones.assign(ZONES.size(), ZoneState{});
     InitPlayer(game.player, {0.0f, 0.0f, 0.0f});
-    game.player.inventory[ItemType::HealthPotion] = 1;
-    game.player.inventory[ItemType::Fuel] = 1;
+    game.player.inventory[ItemType::HealthPotion] = 2;
     game.player.inventory[ItemType::ManaPotion] = 1;
     ResetWeapon(game.weapon);
     InitAtmosphere(game.clock, game.weather);
@@ -1872,6 +2502,10 @@ void ResetGame(Game &game)
     game.deadTimer = 0.0f;
     game.footstepTimer = 0.0f;
     game.elapsedTime = 0.0f;
+    game.waterLevel = -0.35f;
+    game.currentRegionName = "The Sunken Bastion";
+    game.tideAnchorsBroken.fill(false);
+    game.bossWardNotified = false;
     game.playerInFirelight = false;
     game.bossDefeated = false;
     game.bossIntroSpoken = false;
@@ -1882,7 +2516,11 @@ void ResetGame(Game &game)
     game.sparks.clear();
     game.slashArcs.clear();
     game.floatingNumbers.clear();
+    game.novaWaves.clear();
     game.projectiles.clear();
+    game.swordCharging = false;
+    game.swordChargeHold = 0.0f;
+    game.emberNovaCooldown = 0.0f;
     game.droppedGold = {};
     game.activeLoreId = -1;
     game.codexSelectedLore = 0;
@@ -1911,6 +2549,8 @@ void StartNewGamePlus(Game &game)
     auto keptInv = game.player.inventory;
     keptInv[ItemType::Key] = 0; // Fresh keys required for locked gates in the new cycle
     WeaponType keptWeapon = game.weapon.activeType;
+    uint8_t keptRelics = game.player.relicsOwned;
+    auto keptEquippedRelics = game.player.equippedRelics;
     int keptKills = game.totalKills;
     int keptSecrets = game.secretsFound;
     auto keptLore = game.loreDiscovered;
@@ -1931,6 +2571,8 @@ void StartNewGamePlus(Game &game)
     game.player.health = keptMaxHp;
     game.player.mana = game.player.maxMana;
     game.player.inventory = keptInv;
+    game.player.relicsOwned = keptRelics;
+    game.player.equippedRelics = keptEquippedRelics;
     game.weapon.activeType = keptWeapon;
 
     // Re-initialize zones with NG+ enemy HP/damage/Gold scaling
@@ -1960,12 +2602,72 @@ int CountDiscoveredLore(const Game &game)
     return count;
 }
 
+int CountRemainingGlobalTideAnchors(const Game &game)
+{
+    if (!game.zones.empty() && game.zones[0].initialized && game.zones[0].world.isOpenWorld)
+        return CountRemainingTideAnchors(game.zones[0].world);
+    int rem = 0;
+    for (bool broken : game.tideAnchorsBroken)
+        if (!broken)
+            rem++;
+    return rem;
+}
+
+void LaunchGameFromMenu(Game &game, bool loadSaved, int startZone)
+{
+    if (loadSaved && HasSaveFile())
+    {
+        RenderLoadingScreenFrame(0.45f, "NIGHTTIDE", "Restoring saved voyage...", 1);
+        if (LoadGameState(game))
+        {
+            RenderLoadingScreenFrame(1.0f, GetActiveZone(game).world.theme.name, "Hoist the Black Flag...", 1);
+            ShowToast(game, "Loaded Saved Voyage!", 2.0f);
+            game.camera.playerCamera.fovy = 60.0f;
+            game.fadeBlack = 0.85f;
+            DisableCursor();
+            PollInputEvents();
+            game.state = GameState::Playing;
+            return;
+        }
+    }
+
+    int targetZ = std::max(0, std::min(static_cast<int>(ZONES.size()) - 1, startZone));
+    RenderLoadingScreenFrame(0.30f, ZONES[static_cast<size_t>(targetZ)].theme.name,
+                             "Charting the Drowned Fortress...", targetZ);
+    ResetGame(game);
+    if (targetZ > 0)
+    {
+        RenderLoadingScreenFrame(0.68f, ZONES[static_cast<size_t>(targetZ)].theme.name,
+                                 "Unsealing Royal Vaults & Candelabras...", targetZ);
+        // Corsairs descending straight into Realms II-IV carry both story weapons!
+        game.player.hasEmberStaff = true;
+        EnterZone(game, targetZ, false);
+        const ZoneTheme &newTheme = GetActiveZone(game).world.theme;
+        game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, newTheme.skyColor, newTheme.isOutdoor);
+    }
+    RenderLoadingScreenFrame(1.0f, GetActiveZone(game).world.theme.name,
+                             "Hoist the Black Flag...", targetZ);
+
+    game.camera.playerCamera.fovy = 60.0f;
+    game.fadeBlack = 0.85f;
+    DisableCursor();
+    PollInputEvents();
+    game.state = (targetZ == 0) ? GameState::Intro : GameState::Playing;
+}
+
 void InitGame(Game &game)
 {
+    RenderLoadingScreenFrame(0.10f, "NIGHTTIDE", "Awakening 3D Audio Engine...", 0);
     InitAudioSystem(game.audio);
+
+    RenderLoadingScreenFrame(0.28f, "NIGHTTIDE", "Forging Gothic Shaders & Lighting...", 1);
     InitLightingSystem(game.lightingSys);
+
+    RenderLoadingScreenFrame(0.50f, "NIGHTTIDE", "Sculpting 3D Modular Dungeon Kit & Relics...", 2);
     InitWorldAssets(game.worldAssets, game.lightingSys);
     InitPostFx(game.postFx, GetScreenWidth(), GetScreenHeight());
+
+    RenderLoadingScreenFrame(0.75f, "NIGHTTIDE", "Tempering Steel & Summoning Guardians...", 3);
     InitWeapon(game.weapon);
     ApplyLightingShaderToModel(game.lightingSys, game.weapon.model);
     if (game.weapon.hasStaffModel)
@@ -1979,8 +2681,12 @@ void InitGame(Game &game)
             SetTextureFilter(game.portalTexture, TEXTURE_FILTER_POINT);
     }
     game.enemySprites = LoadAllEnemySprites();
+
+    RenderLoadingScreenFrame(0.92f, "NIGHTTIDE", "Entering The Sunken Bastion...", 4);
     game.state = GameState::Title;
     ResetGame(game);
+
+    RenderLoadingScreenFrame(1.00f, "NIGHTTIDE", "The Crownless Corsair Rises...", 0);
 }
 
 void UnloadGame(Game &game)
@@ -2017,44 +2723,20 @@ void UpdateGame(Game &game, float dt)
         const ZoneTheme &theme = titleWorld.theme;
         game.lighting = ComputeAtmosphereLighting(game.clock, game.weather, theme.skyColor, theme.isOutdoor);
 
-        // Live 3D Orbiting Title Screen Camera slowly circling Zone 0's sanctuary!
-        Vector3 orbitCenter = titleWorld.hasKeeperNpc ? titleWorld.keeperPos : GetActiveZone(game).spawnPos;
-        float ang = game.elapsedTime * 0.24f;
-        float rad = 3.2f;
+        // Live 3D Orbiting Title Screen Camera slowly circling the candlelit crypt chamber!
+        Vector3 orbitCenter = titleWorld.isOpenWorld ? Vector3{0.0f, 1.50f, 0.0f}
+                                                     : GetActiveZone(game).spawnPos;
+        float ang = game.elapsedTime * 0.16f;
+        float rad = titleWorld.isOpenWorld ? 7.8f : 2.35f;
+        float camH = titleWorld.isOpenWorld ? 3.5f : 1.95f;
         game.camera.playerCamera.position = {
             orbitCenter.x + cosf(ang) * rad,
-            orbitCenter.y + 2.05f + 0.14f * sinf(game.elapsedTime * 0.6f),
+            orbitCenter.y + camH + 0.14f * sinf(game.elapsedTime * 0.6f),
             orbitCenter.z + sinf(ang) * rad};
-        game.camera.playerCamera.target = {orbitCenter.x, orbitCenter.y + 1.25f, orbitCenter.z};
-        game.camera.playerCamera.fovy = 56.0f;
+        game.camera.playerCamera.target = {orbitCenter.x, orbitCenter.y + 1.35f, orbitCenter.z};
+        game.camera.playerCamera.fovy = 58.0f;
 
-        if (IsKeyPressed(KEY_N))
-        {
-            ResetGame(game);
-            DisableCursor();
-            PollInputEvents();
-            game.fadeBlack = 0.85f;
-            game.state = GameState::Intro;
-        }
-        else if (IsKeyPressed(KEY_ENTER) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-        {
-            bool loaded = false;
-            if (HasSaveFile())
-            {
-                if (LoadGameState(game))
-                {
-                    loaded = true;
-                    ShowToast(game, "Loaded Saved Pilgrimage!", 2.0f);
-                }
-            }
-            if (!loaded)
-                InitGameCamera(game.camera, GetPlayerEyePosition(game.player));
-            game.camera.playerCamera.fovy = 60.0f;
-            game.fadeBlack = 0.85f;
-            DisableCursor();
-            PollInputEvents();
-            game.state = loaded ? GameState::Playing : GameState::Intro;
-        }
+        UpdateTitleMenuUI(game);
         break;
     }
 
@@ -2102,6 +2784,11 @@ void UpdateGame(Game &game, float dt)
 
     case GameState::Codex:
         UpdateCodex(game);
+        break;
+
+    case GameState::FullMap:
+        if (IsKeyPressed(KEY_M) || IsKeyPressed(KEY_ESCAPE) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))
+            game.state = GameState::Playing;
         break;
 
     case GameState::NpcDialogue:
@@ -2157,22 +2844,41 @@ void DrawGame3D(const Game &game)
     {
         dynamicLights.push_back({{game.droppedGold.position.x, 1.0f, game.droppedGold.position.z}, 5.5f});
     }
-    if (activeWorld.hasKeeperNpc)
-    {
-        dynamicLights.push_back({{activeWorld.keeperPos.x + 0.46f, activeWorld.keeperPos.y + 2.0f, activeWorld.keeperPos.z + 0.14f}, 4.8f});
-    }
     if (activeWorld.hasStaffAltar && !activeWorld.staffAltarTaken)
     {
         dynamicLights.push_back({{activeWorld.staffAltarPos.x, activeWorld.staffAltarPos.y + 1.85f, activeWorld.staffAltarPos.z}, 6.2f});
     }
     if (game.state == GameState::Title)
     {
-        Vector3 c = activeWorld.hasKeeperNpc ? activeWorld.keeperPos : GetActiveZone(game).spawnPos;
+        Vector3 c = GetActiveZone(game).spawnPos;
         dynamicLights.push_back({{c.x, c.y + 1.8f, c.z}, 9.0f});
     }
     for (const auto &ft : activeWorld.fireballTargets)
     {
         dynamicLights.push_back({{ft.position.x, ft.position.y + 2.0f, ft.position.z}, ft.isLit ? 7.5f : 3.8f});
+    }
+    for (const auto &ta : activeWorld.tideAnchors)
+    {
+        if (ta.destroyed)
+            continue;
+        if (Vector3DistanceSqr(ta.position, game.camera.playerCamera.position) <= 42.0f * 42.0f)
+            dynamicLights.push_back({{ta.position.x, ta.position.y + 2.8f, ta.position.z}, 9.5f});
+    }
+    // Cast warm molten orange light from nearby Lava Pit tiles onto sculpted dungeon arches!
+    if (activeWorld.isModularDungeon)
+    {
+        int lavaLightsAdded = 0;
+        for (size_t i = 0; i < activeWorld.modFloors.size() && lavaLightsAdded < 3; i += 7)
+        {
+            const auto &fl = activeWorld.modFloors[i];
+            if (!fl.isLava)
+                continue;
+            if (Vector3DistanceSqr(fl.position, game.camera.playerCamera.position) <= 18.0f * 18.0f)
+            {
+                dynamicLights.push_back({{fl.position.x, 0.95f, fl.position.z}, 7.8f});
+                lavaLightsAdded++;
+            }
+        }
     }
 
     UpdateLightingUniforms(game.lightingSys, game.clock, game.weather, game.lighting,
@@ -2201,7 +2907,8 @@ void DrawGame3D(const Game &game)
     }
     if (game.lightingSys.ready)
     {
-        DrawWorldLit(activeWorld, game.lighting, game.elapsedTime, true, &game.lightingSys, &game.worldAssets);
+        DrawWorldLit(activeWorld, game.lighting, game.elapsedTime, true, &game.lightingSys, &game.worldAssets,
+                     game.camera.playerCamera.position);
 
         SetLightingModelIdentity(game.lightingSys);
         SetLightingSurfaceDetail(game.lightingSys, 0.0f);
@@ -2211,25 +2918,27 @@ void DrawGame3D(const Game &game)
     }
     else
     {
-        DrawWorldLit(activeWorld, game.lighting, game.elapsedTime, false, nullptr, nullptr);
+        DrawWorldLit(activeWorld, game.lighting, game.elapsedTime, false, nullptr, nullptr,
+                     game.camera.playerCamera.position);
         DrawPickups(activeWorld.pickups);
     }
 
-    // Animated 3D Nighttide Ocean surrounding outdoor islands (Mire Woods & Old Lighthouse!)
+    // Animated 3D Nighttide Ocean surrounding outdoor islands (surges higher during Nighttide!)
     if (activeWorld.theme.isOutdoor && game.lightingSys.waterReady)
     {
         DrawOceanWater3D(game.lightingSys, game.clock, game.weather, game.lighting,
-                         game.camera.playerCamera, game.elapsedTime, -0.35f);
+                         game.camera.playerCamera, game.elapsedTime, game.waterLevel);
     }
 
     // Soft radial ground contact shadows & AoE danger telegraphs anchor 2D sprites to the 3D floor
     rlDisableDepthMask();
-    DrawWorldGroundDecals(activeWorld, game.elapsedTime, &game.lightingSys);
+    DrawWorldGroundDecals(activeWorld, game.elapsedTime, &game.lightingSys, game.lighting.isNight);
     DrawEnemyGroundShadows(activeWorld.enemies, game.elapsedTime, &game.lightingSys);
     rlEnableDepthMask();
 
-    // 3D emissive flames, bloodstain beacon & projectiles
-    DrawWorldFlames(activeWorld, game.lighting, game.elapsedTime, game.lightingSys.ready);
+    // 3D emissive flames, loot outlines, bloodstain beacon & projectiles
+    DrawWorldFlames(activeWorld, game.lighting, game.elapsedTime, game.lightingSys.ready, game.lighting.isNight);
+    DrawPickupOutlines(activeWorld.pickups, game.elapsedTime);
     DrawWorldGlowHalos(activeWorld, game.camera.playerCamera, game.lightingSys, game.elapsedTime);
     if (game.droppedGold.active && game.droppedGold.zoneIndex == game.currentZone)
     {
@@ -2263,8 +2972,10 @@ void DrawGame3D(const Game &game)
     }
     for (size_t i = 0; i < activeWorld.enemies.size(); ++i)
     {
-        billboards.push_back({false, i,
-                              Vector3DistanceSqr(activeWorld.enemies[i].position, game.camera.playerCamera.position)});
+        float dSq = Vector3DistanceSqr(activeWorld.enemies[i].position, game.camera.playerCamera.position);
+        if (activeWorld.isOpenWorld && activeWorld.enemies[i].type != EnemyType::Boss && dSq > 68.0f * 68.0f)
+            continue;
+        billboards.push_back({false, i, dSq});
     }
 
     std::sort(billboards.begin(), billboards.end(),
@@ -2305,6 +3016,7 @@ void DrawGame3D(const Game &game)
     DrawAtmosphericMotes(game.player.position, activeWorld.theme.styleId, game.elapsedTime, game.lighting.isNight);
     DrawSparks3D(game.sparks);
     DrawSlashArcs3D(game.slashArcs);
+    DrawNovaWaves3D(game.novaWaves);
     EndMode3D();
 }
 
@@ -2328,10 +3040,13 @@ void DrawGameScene(Game &game)
                           ? Clamp((0.36f - hpRatio) / 0.36f, 0.0f, 1.0f)
                           : 0.0f;
         float flashOut = GetActiveZone(game).world.theme.isOutdoor ? game.lightningFlash : 0.0f;
+        float deathDesat = (game.state == GameState::DeadScene)
+                               ? Clamp(game.deadTimer / 1.35f, 0.0f, 0.92f)
+                               : 0.0f;
 
         DrawPostFxComposite(game.postFx, game.elapsedTime, game.visualMode,
                             game.screenAberration, game.portalProximity, lowHp, flashOut,
-                            0.0f, game.letterboxAmount);
+                            0.0f, game.letterboxAmount, deathDesat);
 
         // Dedicated No-Clip First-Person Weapon Render Pass!
         // Backbuffer depth is clean (scene rendered to FBO), so weapon self-occludes perfectly and NEVER clips into walls!

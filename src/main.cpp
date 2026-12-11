@@ -10,8 +10,8 @@ int main()
     SetTargetFPS(100);
 
     Game game;
-    InitGame(game);
     InitGameUI();
+    InitGame(game);
 
     while (!WindowShouldClose() && !game.shouldQuit)
     {

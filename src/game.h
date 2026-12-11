@@ -24,6 +24,7 @@ enum class GameState
     Crafting,
     ReadingLore,
     Codex,
+    FullMap,
     NpcDialogue,
     Victory,
     DeadScene
@@ -37,9 +38,7 @@ enum class InteractHint
     KeeperTalk,
     ChestCanOpen,
     LoreTabletRead,
-    BrazierCanLight,
-    BrazierNeedFuel,
-    BrazierRainBlocked,
+    DoorCanOpenFree,
     DoorNeedKey,
     DoorCanOpen,
     Portal
@@ -118,6 +117,15 @@ struct FloatingNumber
     float scale = 1.0f;
 };
 
+struct NovaWave
+{
+    Vector3 origin{};
+    float life = 0.0f;
+    float maxLife = 0.42f;
+    float maxRadius = 5.0f;
+    Color color = ORANGE;
+};
+
 struct Game
 {
     std::vector<ZoneState> zones;
@@ -137,6 +145,7 @@ struct Game
     std::vector<CombatSpark> sparks;
     std::vector<SlashArc> slashArcs;
     std::vector<FloatingNumber> floatingNumbers;
+    std::vector<NovaWave> novaWaves;
     std::vector<Projectile> projectiles;
 
     DroppedGold droppedGold{};
@@ -149,6 +158,10 @@ struct Game
     int highestZoneReached = 0;
     float mouseSensitivity = 0.0025f;
     int visualMode = 0; // 0=Hybrid (Glow+PS1 Dither), 1=Modern Glow, 2=Heavy PS1 Retro
+    int menuSelectedIdx = 0;
+    int menuPanel = 0; // 0=Realm Chronicle Preview, 1=Options, 2=Controls
+    int menuSelectedZone = 0;
+    int menuDraggingSlider = 0; // 0=None, 1=Sensitivity, 2=Volume
     float lightningFlash = 0.0f;
     float lightningCooldown = 9.0f;
     float screenAberration = 0.0f;
@@ -170,9 +183,17 @@ struct Game
     float hitIndicatorTimer = 0.0f;
     float hitStopTimer = 0.0f;
     float riposteWindowTimer = 0.0f;
+    float swordChargeHold = 0.0f;
+    bool swordCharging = false;
+    float emberNovaCooldown = 0.0f;
+    float enemyLavaTickTimer = 0.0f;
     float deadTimer = 0.0f;
     float footstepTimer = 0.0f;
     float elapsedTime = 0.0f;
+    float waterLevel = -0.35f;
+    std::string currentRegionName = "Sunken Crypt";
+    std::array<bool, 3> tideAnchorsBroken{};
+    bool bossWardNotified = false;
     bool playerInFirelight = false;
     bool bossDefeated = false;
 
@@ -182,9 +203,11 @@ struct Game
 
 void InitGame(Game &game);
 void ResetGame(Game &game);
+void LaunchGameFromMenu(Game &game, bool loadSaved, int startZone);
 void StartNewGamePlus(Game &game);
 bool IsLoreDiscovered(const Game &game, int loreId);
 int CountDiscoveredLore(const Game &game);
+int CountRemainingGlobalTideAnchors(const Game &game);
 void EnsureZoneInitialized(Game &game, int zoneIndex);
 void UnloadGame(Game &game);
 void UpdateGame(Game &game, float dt);

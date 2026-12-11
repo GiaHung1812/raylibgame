@@ -564,6 +564,55 @@ Sound SynthesizeSfx(SfxId id)
         break;
     }
 
+    case SfxId::Explosion:
+    {
+        initDuration(0.75f);
+        float lp = 0.0f;
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            float t = static_cast<float>(i) / SAMPLE_RATE;
+            float u = static_cast<float>(i) / static_cast<float>(out.size());
+            float crack = NextNoise(rng) * expf(-u * 28.0f) * 0.90f;
+            lp += (NextNoise(rng) - lp) * (0.06f + 0.14f * expf(-u * 4.5f));
+            float sub = sinf(2.0f * PI * (92.0f - 58.0f * u) * t) * expf(-u * 4.2f) * 0.72f;
+            out[i] = Clamp((crack + lp * 2.4f * expf(-u * 2.8f) + sub) * 0.95f, -0.95f, 0.95f);
+        }
+        break;
+    }
+
+    case SfxId::LockedDoor:
+    {
+        initDuration(0.28f);
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            float t = static_cast<float>(i) / SAMPLE_RATE;
+            float u = static_cast<float>(i) / static_cast<float>(out.size());
+            float r1 = expf(-fabsf(u - 0.18f) * 44.0f);
+            float r2 = expf(-fabsf(u - 0.54f) * 38.0f);
+            float rattle = (sinf(2.0f * PI * 310.0f * t) * 0.45f + sinf(2.0f * PI * 640.0f * t) * 0.28f +
+                            NextNoise(rng) * 0.35f) *
+                           (r1 + r2);
+            out[i] = Clamp(rattle * 0.85f, -0.95f, 0.95f);
+        }
+        break;
+    }
+
+    case SfxId::PageTurn:
+    {
+        initDuration(0.22f);
+        float hp = 0.0f, prev = 0.0f;
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            float u = static_cast<float>(i) / static_cast<float>(out.size());
+            float n = NextNoise(rng);
+            hp = 0.72f * (hp + n - prev);
+            prev = n;
+            float env = sinf(u * PI) * (0.65f + 0.35f * sinf(u * PI * 3.0f));
+            out[i] = Clamp(hp * env * 0.70f, -0.95f, 0.95f);
+        }
+        break;
+    }
+
     case SfxId::Count:
         break;
     }
@@ -633,6 +682,12 @@ const char *GetCustomSfxPath(SfxId id, bool ogg)
         return ogg ? "assets/sfx/unlock.ogg" : "assets/sfx/unlock.wav";
     case SfxId::Thunder:
         return ogg ? "assets/sfx/thunder.ogg" : "assets/sfx/thunder.wav";
+    case SfxId::Explosion:
+        return ogg ? "assets/sfx/explosion.ogg" : "assets/sfx/explosion.wav";
+    case SfxId::LockedDoor:
+        return ogg ? "assets/sfx/locked_door.ogg" : "assets/sfx/locked_door.wav";
+    case SfxId::PageTurn:
+        return ogg ? "assets/sfx/page_turn.ogg" : "assets/sfx/page_turn.wav";
     case SfxId::Count:
         break;
     }

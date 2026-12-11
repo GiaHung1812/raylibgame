@@ -35,6 +35,9 @@ enum class SfxId
     PotionDrink,
     Unlock,
     Thunder,
+    Explosion,
+    LockedDoor,
+    PageTurn,
     Count
 };
 

@@ -120,24 +120,24 @@ void TestCombatAndCrafting()
     Expect(GetItemCount(p, ItemType::HealthPotion) == 1 && GetItemCount(p, ItemType::Gold) == 65,
            "Shrine adds Flask and deducts exact 35 Gold");
 
-    // Escalating Blade upgrade costs up to Lv.5 (index 3 = Temper Ashen Blade)
+    // Escalating Blade upgrade costs up to Lv.5 (index 2 = Temper Ashen Blade)
     Expect(!p.hasEmberStaff, "Pilgrim begins with Ashen Longsword only (Ember Staff discovered in Crypt)");
     p.inventory[ItemType::Gold] = 2000;
     int prevCost = 0;
     for (int i = 0; i < 5; ++i)
     {
-        int c = GetCraftRecipeGoldCost(p, 3);
+        int c = GetCraftRecipeGoldCost(p, 2);
         Expect(c > prevCost, "Blade upgrade Gold cost escalates each level");
         prevCost = c;
-        Expect(TryCraftRecipe(p, 3), "Blade upgrade succeeds up to Lv.5");
+        Expect(TryCraftRecipe(p, 2), "Blade upgrade succeeds up to Lv.5");
     }
-    Expect(IsCraftRecipeMaxed(p, 3) && !TryCraftRecipe(p, 3), "Blade upgrade enforces MAX Lv.5 cap");
+    Expect(IsCraftRecipeMaxed(p, 2) && !TryCraftRecipe(p, 2), "Blade upgrade enforces MAX Lv.5 cap");
 
-    // Vitality Vow (index 5) and Iron Ward (index 6)
+    // Vitality Vow (index 4) and Iron Ward (index 5)
     p.inventory[ItemType::Gold] = 1000;
-    Expect(TryCraftRecipe(p, 5) && std::fabs(p.maxHealth - 120.0f) < 0.01f,
+    Expect(TryCraftRecipe(p, 4) && std::fabs(p.maxHealth - 120.0f) < 0.01f,
            "Vitality Vow increases Max HP by 20");
-    Expect(TryCraftRecipe(p, 6) && std::fabs(GetArmorDamageMultiplier(p) - 0.90f) < 0.01f,
+    Expect(TryCraftRecipe(p, 5) && std::fabs(GetArmorDamageMultiplier(p) - 0.90f) < 0.01f,
            "Iron Ward reduces incoming damage by 10% per rank");
 
     // Verify Iron Ward damage mitigation on direct player hit
@@ -187,6 +187,69 @@ void TestLoreAndStory()
     Expect(ComputePilgrimRank(4, 6, 2, 0) == 'B', "Steady pilgrim run earns Pilgrim Rank B");
     Expect(ComputePilgrimRank(9, 1, 0, 0) == 'C', "Rough survival run earns Pilgrim Rank C");
 }
+
+void TestMultiLevelPhysics()
+{
+    // Elevated 2nd-floor slab from y = 1.92..2.15m spanning x = 0..4, z = -2..2
+    std::vector<AABB> obs;
+    obs.push_back({{0.0f, 1.92f, -2.0f}, {4.0f, 2.15f, 2.0f}});
+
+    // 1. Walking underneath the 2nd floor at y = 0.0 (player height 1.8m < 1.92m clearance) succeeds cleanly
+    Player under;
+    InitPlayer(under, {-0.6f, 0.0f, 0.0f});
+    under.isGrounded = true;
+    for (int i = 0; i < 15; ++i)
+        UpdatePlayer(under, {1.0f, 0.0f, 0.0f}, false, false, 0.05f, obs, 0.0f);
+    Expect(under.position.x > 1.2f && std::fabs(under.position.y) < 0.01f,
+           "Player walks cleanly underneath elevated 2nd-floor platform");
+
+    // 2. Smooth step-up from top of staircase (y = 1.75m) onto 2nd-floor slab (groundY = 2.15m)
+    Player climb;
+    InitPlayer(climb, {-0.45f, 1.75f, 0.0f});
+    climb.isGrounded = true;
+    UpdatePlayer(climb, {1.0f, 0.0f, 0.0f}, false, false, 0.05f, obs, 2.15f);
+    Expect(climb.position.y >= 2.14f && climb.isGrounded,
+           "Player steps smoothly from staircase onto elevated 2nd-floor slab");
+
+    // 3. Walking on top of 2nd-floor slab stays supported at y = 2.15m
+    for (int i = 0; i < 10; ++i)
+        UpdatePlayer(climb, {1.0f, 0.0f, 0.0f}, false, false, 0.05f, obs, 2.15f);
+    Expect(climb.position.x > 1.0f && std::fabs(climb.position.y - 2.15f) < 0.02f,
+           "Player walks freely across 2nd-floor platform");
+}
+
+void TestRelicsAndUnblockables()
+{
+    Player p;
+    InitPlayer(p, {0.0f, 0.0f, 0.0f});
+    Expect(CountOwnedRelics(p) == 0, "New player starts with 0 Relics");
+
+    // Unlocking first 2 Relics auto-equips both cleanly
+    Expect(UnlockRelic(p, RelicId::CrimsonFang), "Unlocking Crimson Fang succeeds");
+    Expect(IsRelicEquipped(p, RelicId::CrimsonFang), "First Relic auto-equips");
+    Expect(UnlockRelic(p, RelicId::WardensCrest), "Unlocking Warden's Iron Crest succeeds");
+    Expect(IsRelicEquipped(p, RelicId::WardensCrest), "Second Relic auto-equips");
+    Expect(GetArmorDamageMultiplier(p) < 0.85f, "Warden's Iron Crest reduces incoming damage by 18%");
+
+    // Third Relic unlocks without exceeding 2 equipped slots; ToggleEquip rotates cleanly
+    Expect(UnlockRelic(p, RelicId::CinderSigil), "Third Relic unlocks cleanly");
+    Expect(!IsRelicEquipped(p, RelicId::CinderSigil), "Third Relic waits in vault until equipped");
+    Expect(ToggleEquipRelic(p, static_cast<int>(RelicId::CinderSigil)), "Toggling third Relic equips it");
+    Expect(IsRelicEquipped(p, RelicId::CinderSigil), "Cinder Sigil is now equipped");
+
+    // Crimson Unblockable Smash crushes Block & Parry, but Quickstep Dodge i-frames evade it!
+    p.health = 100.0f;
+    p.isBlocking = true;
+    p.parryTimer = 0.20f;
+    DamageResult unbBlock = DamagePlayer(p, 30.0f, {1.0f, 0.0f, 0.0f}, true);
+    Expect(unbBlock == DamageResult::Hit && !p.isBlocking,
+           "Unblockable strike crushes Block/Parry and deals damage");
+
+    p.dodgeInvulnTimer = 0.20f;
+    DamageResult unbDodge = DamagePlayer(p, 30.0f, {1.0f, 0.0f, 0.0f}, true);
+    Expect(unbDodge == DamageResult::Dodged,
+           "Quickstep Dodge i-frames cleanly evade Unblockable strikes");
+}
 } // namespace
 
 int main()
@@ -195,6 +258,8 @@ int main()
     TestPathfinding();
     TestCombatAndCrafting();
     TestLoreAndStory();
+    TestMultiLevelPhysics();
+    TestRelicsAndUnblockables();
 
     std::printf("Unit tests finished: %d passed, %d failed\n", g_passed, g_failed);
     return (g_failed == 0) ? 0 : 1;

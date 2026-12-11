@@ -274,10 +274,10 @@ void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
     ambientCol[2] = Clamp(ambientCol[2] + flash * 0.75f, 0.0f, 1.45f);
     SetShaderValue(sys.shader, sys.locAmbientColor, ambientCol, SHADER_UNIFORM_VEC3);
 
-    // Rich ambient contrast: bright readable day, dark oppressive night where firelight shines
+    // Moody dark-fantasy contrast: atmospheric darkness where firelight shines, yet masonry stays legible
     float ambientStrength = world.theme.isOutdoor
-                                ? Lerp(0.16f, 0.56f, Clamp(atmo.ambientBrightness, 0.0f, 1.0f))
-                                : Lerp(0.11f, 0.28f, Clamp(atmo.ambientBrightness, 0.0f, 1.0f));
+                                ? Lerp(0.25f, 0.66f, Clamp(atmo.ambientBrightness, 0.0f, 1.0f))
+                                : Lerp(0.20f, 0.39f, Clamp(atmo.ambientBrightness, 0.0f, 1.0f));
     ambientStrength += flash * 0.42f;
     SetShaderValue(sys.shader, sys.locAmbientStrength, &ambientStrength, SHADER_UNIFORM_FLOAT);
 
@@ -307,17 +307,17 @@ void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
             sunCol[1] = 0.64f;
             sunCol[2] = 0.36f;
         }
-        sunIntensity = world.theme.isOutdoor ? (golden ? 0.62f : 0.78f) : 0.16f;
+        sunIntensity = world.theme.isOutdoor ? (golden ? 0.66f : 0.82f) : 0.22f;
         if (world.theme.isOutdoor)
-            sunIntensity *= (1.0f - weather.intensity * 0.55f);
+            sunIntensity *= (1.0f - weather.intensity * 0.48f);
     }
     else
     {
         sunDir = Vector3Normalize({0.35f, -0.78f, -0.45f});
-        sunCol[0] = 0.52f;
-        sunCol[1] = 0.66f;
-        sunCol[2] = 0.95f;
-        sunIntensity = world.theme.isOutdoor ? 0.24f : 0.08f;
+        sunCol[0] = 0.54f;
+        sunCol[1] = 0.68f;
+        sunCol[2] = 0.96f;
+        sunIntensity = world.theme.isOutdoor ? 0.32f : 0.14f;
     }
 
     float sunDirArr[3] = {sunDir.x, sunDir.y, sunDir.z};
@@ -333,13 +333,13 @@ void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
     SetShaderValue(sys.shader, sys.locFogColor, fogCol, SHADER_UNIFORM_VEC3);
 
     float fogDensity = world.theme.isOutdoor
-                           ? (atmo.isNight ? 0.052f : 0.018f)
-                           : (atmo.isNight ? 0.062f : 0.040f);
+                           ? (atmo.isNight ? 0.044f : 0.016f)
+                           : (atmo.isNight ? 0.050f : 0.032f);
     if (world.theme.isOutdoor)
-        fogDensity += weather.intensity * 0.032f;
+        fogDensity += weather.intensity * 0.026f;
     SetShaderValue(sys.shader, sys.locFogDensity, &fogDensity, SHADER_UNIFORM_FLOAT);
 
-    // Collect dynamic point lights: lit Braziers, glowing Portals, and subtle close-range night eye rim
+    // Collect dynamic point lights: lit Braziers, glowing Portals, and player close-range sight lantern
     std::vector<LightEntry> lights;
     lights.reserve(world.braziers.size() + world.portals.size() + 1);
 
@@ -351,21 +351,21 @@ void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
         float flick = (0.92f + 0.08f * sinf(timeSec * 11.2f + brazier.flickerPhase) *
                                    cosf(timeSec * 6.7f + brazier.flickerPhase * 0.5f)) *
                       strength;
-        Vector3 lpos = {brazier.position.x, 1.55f, brazier.position.z};
+        Vector3 lpos = {brazier.position.x, brazier.position.y + 1.55f, brazier.position.z};
         lights.push_back({lpos,
-                          {1.0f * flick, 0.56f * flick, 0.20f * flick},
-                          brazier.lightRadius * 1.45f * (0.45f + 0.55f * strength) * (0.92f + 0.08f * sinf(timeSec * 11.2f + brazier.flickerPhase)),
+                          {1.15f * flick, 0.68f * flick, 0.26f * flick},
+                          brazier.lightRadius * 1.65f * (0.45f + 0.55f * strength) * (0.92f + 0.08f * sinf(timeSec * 11.2f + brazier.flickerPhase)),
                           Vector3DistanceSqr(lpos, camera.position)});
     }
 
     for (const auto &portal : world.portals)
     {
         float pulse = 0.85f + 0.15f * sinf(timeSec * 3.5f);
-        Vector3 lpos = {portal.position.x, 1.4f, portal.position.z};
+        Vector3 lpos = {portal.position.x, portal.position.y + 1.4f, portal.position.z};
         Vector3 pCol = portal.isReturn
-                           ? Vector3{0.68f * pulse, 0.30f * pulse, 1.0f * pulse}
-                           : Vector3{0.26f * pulse, 0.78f * pulse, 1.0f * pulse};
-        lights.push_back({lpos, pCol, 6.2f, Vector3DistanceSqr(lpos, camera.position)});
+                           ? Vector3{0.78f * pulse, 0.36f * pulse, 1.0f * pulse}
+                           : Vector3{0.32f * pulse, 0.86f * pulse, 1.0f * pulse};
+        lights.push_back({lpos, pCol, 7.2f, Vector3DistanceSqr(lpos, camera.position)});
     }
 
     if (extraLights != nullptr)
@@ -379,10 +379,10 @@ void UpdateLightingUniforms(const LightingSystem &sys, const WorldClock &clock,
         }
     }
 
-    // Subtle close-range visibility aura around player so unlit corridors remain navigable
+    // Atmospheric close-range visibility aura around player (dark moody corners, legible nearby masonry)
     lights.push_back({camera.position,
-                      atmo.isNight ? Vector3{0.22f, 0.25f, 0.34f} : Vector3{0.14f, 0.14f, 0.14f},
-                      3.6f,
+                      atmo.isNight ? Vector3{0.28f, 0.32f, 0.42f} : Vector3{0.30f, 0.29f, 0.28f},
+                      6.2f,
                       0.0f});
 
     std::sort(lights.begin(), lights.end(),

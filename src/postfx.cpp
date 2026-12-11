@@ -41,6 +41,7 @@ void InitPostFx(PostFxSystem &fx, int width, int height)
             fx.locLightning = GetShaderLocation(fx.postShader, "u_lightning");
             fx.locFadeBlack = GetShaderLocation(fx.postShader, "u_fadeBlack");
             fx.locLetterbox = GetShaderLocation(fx.postShader, "u_letterbox");
+            fx.locDesat = GetShaderLocation(fx.postShader, "u_desat");
         }
     }
 
@@ -80,7 +81,7 @@ void EndPostFxScene(PostFxSystem &fx)
 
 void DrawPostFxComposite(const PostFxSystem &fx, float timeSec, int visualMode,
                          float aberration, float portalWarp, float lowHealth, float lightning,
-                         float fadeBlack, float letterbox)
+                         float fadeBlack, float letterbox, float desaturate)
 {
     if (!fx.ready || fx.sceneTarget.id == 0)
         return;
@@ -93,6 +94,7 @@ void DrawPostFxComposite(const PostFxSystem &fx, float timeSec, int visualMode,
     float lt = Clamp(lightning, 0.0f, 1.0f);
     float fb = Clamp(fadeBlack, 0.0f, 1.0f);
     float lb = Clamp(letterbox, 0.0f, 0.16f);
+    float ds = Clamp(desaturate, 0.0f, 1.0f);
 
     if (fx.locResolution >= 0)
         SetShaderValue(fx.postShader, fx.locResolution, res, SHADER_UNIFORM_VEC2);
@@ -112,6 +114,8 @@ void DrawPostFxComposite(const PostFxSystem &fx, float timeSec, int visualMode,
         SetShaderValue(fx.postShader, fx.locFadeBlack, &fb, SHADER_UNIFORM_FLOAT);
     if (fx.locLetterbox >= 0)
         SetShaderValue(fx.postShader, fx.locLetterbox, &lb, SHADER_UNIFORM_FLOAT);
+    if (fx.locDesat >= 0)
+        SetShaderValue(fx.postShader, fx.locDesat, &ds, SHADER_UNIFORM_FLOAT);
 
     Rectangle src = {0.0f, 0.0f, static_cast<float>(fx.sceneTarget.texture.width),
                      -static_cast<float>(fx.sceneTarget.texture.height)};

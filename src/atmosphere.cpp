@@ -282,34 +282,34 @@ void DrawAtmosphericMotes(Vector3 playerPos, int zoneStyle, float timeSec, bool 
 
         if (zoneStyle == 1)
         {
-            // Mire Woods: bobbing glowing pale-green/gold fireflies!
-            y = 0.55f + hy * 2.4f + sinf(timeSec * 1.8f + fi) * 0.35f;
-            float glow = 0.45f + 0.55f * sinf(timeSec * 3.4f + fi * 2.3f);
-            col = Fade(Color{155, 245, 130, 255}, (isNight ? 0.85f : 0.48f) * glow);
-            sz = 0.045f;
+            // Drowned Catacombs: damp emerald-teal mist spores & drifting water sheen
+            y = 0.45f + hy * 2.8f + sinf(timeSec * 1.6f + fi) * 0.32f;
+            float glow = 0.50f + 0.50f * sinf(timeSec * 3.0f + fi * 2.1f);
+            col = Fade(Color{115, 225, 195, 255}, (isNight ? 0.72f : 0.48f) * glow);
+            sz = 0.042f;
         }
         else if (zoneStyle == 2)
         {
-            // Abandoned Mine: rising orange-amber ash embers
-            y = fmodf(hy * 4.2f + timeSec * (0.35f + hx * 0.25f), 4.2f) + 0.15f;
-            float fade = sinf(Clamp(y / 4.2f, 0.0f, 1.0f) * PI);
-            col = Fade(Color{255, 135, 55, 255}, 0.65f * fade);
-            sz = 0.036f;
+            // Ossuary Vaults: swirling violet-silver spectral bone-ash wisps
+            y = fmodf(hy * 4.0f + timeSec * (0.24f + hx * 0.18f), 4.0f) + 0.20f;
+            float fade = sinf(Clamp(y / 4.0f, 0.0f, 1.0f) * PI);
+            col = Fade((i % 2 == 0) ? Color{195, 130, 255, 255} : Color{215, 205, 225, 255}, 0.58f * fade);
+            sz = 0.038f;
         }
         else if (zoneStyle == 3)
         {
-            // Old Lighthouse: drifting cold sea-spray mist motes
-            driftX += fmodf(timeSec * 1.1f + fi, 3.0f) - 1.5f;
-            y = 0.4f + hy * 3.8f + sinf(timeSec * 1.1f + fi) * 0.25f;
-            col = Fade(Color{185, 215, 235, 255}, 0.36f);
-            sz = 0.042f;
+            // Molten Sanctum: rising blazing orange-gold lava cinders filling the halls!
+            y = fmodf(hy * 4.2f + timeSec * (0.65f + hx * 0.45f), 4.2f) + 0.12f;
+            float fade = sinf(Clamp(y / 4.2f, 0.0f, 1.0f) * PI);
+            col = Fade((i % 3 == 0) ? Color{255, 225, 95, 255} : Color{255, 110, 35, 255}, 0.82f * fade);
+            sz = 0.044f;
         }
         else
         {
-            // Sunken Crypt: drifting pale subterranean dust
+            // Sunken Crypt: drifting cold slate-blue subterranean dust
             y = 0.35f + fmodf(hy * 3.8f + sinf(timeSec * 0.5f + fi) * 0.25f + 3.8f, 3.8f);
-            col = Fade(Color{205, 205, 218, 255}, 0.34f);
-            sz = 0.030f;
+            col = Fade(Color{178, 198, 228, 255}, 0.36f);
+            sz = 0.032f;
         }
 
         DrawCube({cellX + driftX, y, cellZ + driftZ}, sz, sz, sz, col);

@@ -13,6 +13,7 @@ uniform float u_lowHealth;     // 0..1 deepens crimson-dark vignette when wounde
 uniform float u_lightning;     // 0..1 brief cold storm flash
 uniform float u_fadeBlack;     // 0..1 smooth fade-to-black for portal/respawn transitions
 uniform float u_letterbox;     // 0..0.12 cinematic top/bottom bars during Intro & Boss Intro
+uniform float u_desat;         // 0..1 gradual cold grayscale drain during death scene
 
 out vec4 finalColor;
 
@@ -111,18 +112,18 @@ void main()
     vec3 litLin = baseLin + bloomLin * bloomGain;
     litLin += vec3(0.14, 0.20, 0.30) * u_lightning;
 
-    // ACES Filmic Tone Mapping in linear space -> sRGB
-    vec3 col = toSRGB(acesFilm(litLin * 1.18));
+    // ACES Filmic Tone Mapping in linear space -> sRGB (moody dark-fantasy toe without crushing detail)
+    vec3 col = toSRGB(acesFilm(litLin * 1.34 + vec3(0.005, 0.006, 0.009)));
 
     // Dark-fantasy split-tone grading (cool abyssal shadows, warm burnished amber highs)
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
-    vec3 shadowTint = vec3(0.91, 0.95, 1.09);
+    vec3 shadowTint = vec3(0.92, 0.95, 1.08);
     vec3 highlightTint = vec3(1.06, 1.01, 0.93);
     col *= mix(shadowTint, highlightTint, smoothstep(0.18, 0.78, lum));
 
-    // Atmospheric vignette (deepens crimson when HP is critical)
-    float vig = smoothstep(0.32, 1.06, edgeDist * 1.28);
-    col *= mix(1.0, 0.50 - u_lowHealth * 0.20, vig);
+    // Atmospheric vignette (moody framing in normal play, deepens crimson when HP is critical)
+    float vig = smoothstep(0.38, 1.08, edgeDist * 1.26);
+    col *= mix(1.0, 0.62 - u_lowHealth * 0.24, vig);
     if (u_lowHealth > 0.05)
     {
         float pulse = 0.65 + 0.35 * sin(u_time * 5.2);
@@ -141,6 +142,13 @@ void main()
         vec2 ditherCoord = floor(fragTexCoord * vec2(480.0, 270.0));
         float d = bayer4x4(ditherCoord);
         col = floor(clamp(col + d * (1.0 / 28.0), 0.0, 1.0) * 28.0 + 0.5) / 28.0;
+    }
+
+    // Gradual cold grayscale drain during DeadScene (highlights crimson YOU DIED overlay)
+    if (u_desat > 0.001)
+    {
+        float g = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(g * 0.92, g * 0.95, g * 1.04), clamp(u_desat, 0.0, 1.0));
     }
 
     // Smooth Fade-to-Black for zone transitions & respawns

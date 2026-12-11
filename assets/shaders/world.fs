@@ -60,9 +60,9 @@ void main()
 {
     vec3 geomN = normalize(fragNormal);
     vec2 sampleUV = fragTexCoord;
-    if (surfaceDetail > 1.5)
+    if (surfaceDetail > 1.5 && surfaceDetail < 3.5)
     {
-        // World-space box-projected UVs for crisp tiled 64x64 pixel-art walls, floors & ceilings
+        // World-space box-projected UVs for crisp tiled pixel-art walls, floors & ceilings
         sampleUV = (abs(geomN.y) > 0.6)
                        ? (fragPosition.xz * 0.5)
                        : vec2(fragPosition.x + fragPosition.z, -fragPosition.y) * 0.5;
@@ -71,8 +71,8 @@ void main()
     vec4 texelColor = texture(texture0, sampleUV);
     vec4 baseAlbedo = texelColor * colDiffuse * fragColor;
 
-    // 3-Layer Height-Blended Outdoor Terrain (surfaceDetail > 2.5): Sea-Rock -> Wet Sand/Gravel -> Mossy Highland
-    if (surfaceDetail > 2.5)
+    // 3-Layer Height-Blended Outdoor Terrain (surfaceDetail == 3.0): Sea-Rock -> Wet Sand/Gravel -> Mossy Highland
+    if (surfaceDetail > 2.5 && surfaceDetail < 3.5)
     {
         float hNoise = (valueNoise(fragPosition.xz * 0.25) - 0.5) * 0.16;
         float h = fragPosition.y + hNoise;
@@ -104,8 +104,8 @@ void main()
     vec3 N = geomN;
     vec3 V = normalize(viewPos - fragPosition);
 
-    // Procedural normal/bump mapping derived from 64x64 pixel-art height contrast!
-    if (surfaceDetail > 1.5)
+    // Procedural normal/bump mapping derived from stone/floor height contrast!
+    if (surfaceDetail > 1.5 && surfaceDetail < 3.5)
     {
         float eps = 1.0 / 64.0;
         float hC = luma(texelColor.rgb);

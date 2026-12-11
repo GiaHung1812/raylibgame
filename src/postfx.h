@@ -19,6 +19,7 @@ struct PostFxSystem
     int locLightning = -1;
     int locFadeBlack = -1;
     int locLetterbox = -1;
+    int locDesat = -1;
 };
 
 void InitPostFx(PostFxSystem &fx, int width, int height);
@@ -27,5 +28,5 @@ bool BeginPostFxScene(PostFxSystem &fx, Color clearColor);
 void EndPostFxScene(PostFxSystem &fx);
 void DrawPostFxComposite(const PostFxSystem &fx, float timeSec, int visualMode,
                          float aberration, float portalWarp, float lowHealth, float lightning,
-                         float fadeBlack = 0.0f, float letterbox = 0.0f);
+                         float fadeBlack = 0.0f, float letterbox = 0.0f, float desaturate = 0.0f);
 const char *GetVisualModeName(int mode);
